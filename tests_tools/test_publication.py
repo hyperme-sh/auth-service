@@ -65,3 +65,11 @@ def test_stale_main_lookup_uses_scoped_authentication():
     assert "'Authorization': 'Bearer ' + os.environ['GHCR_TOKEN']" in workflow
     assert 'build_opener(NoRedirects())' in workflow
     assert '"$current" != "$GITHUB_SHA"' in workflow
+
+
+def test_qualification_retains_the_exact_run_tag():
+    revision = "a" * 40
+    tag = f"sha-{revision}-12-2"
+    plan = publication.publication_plan(revision, "sha256:" + "b" * 64, "test", qualified_tag=tag)
+    assert plan["targets"] == [f"ghcr.io/hyperme-sh/auth-service/runtime:{tag}",
+                               "ghcr.io/hyperme-sh/auth-service/runtime:test"]
