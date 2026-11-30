@@ -221,7 +221,6 @@ with engine.connect() as db:
     assert db.execute(text("SELECT to_regclass('users')")).scalar() is None
     assert db.execute(text("SELECT to_regclass('service_outbox')")).scalar() is not None
     assert db.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid=to_regclass('auth_token_issuance')")).scalar() is True
-    assert db.execute(text("SELECT relpersistence FROM pg_class WHERE oid=to_regclass('auth_siwe_challenges')")).scalar() == 'u'
 engine.dispose()
 '''])
             assert migration.wait(timeout=45)['StatusCode'] == 0, migration.logs().decode()
@@ -288,7 +287,7 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
                 assert reply.status_code==403
                 checks.append(mode + ': denied, malformed and mismatched host authority cannot mint a token')
                 tenant_token = auth.exec_run(['python','-c',
-                    "import os,uuid; import auth_service.app; from controlplane_identity.security.tenant_session_jwt import mint_tenant_session_jwt; print('FIXTURE_TOKEN='+mint_tenant_session_jwt(claims={'sub':os.environ['FIXTURE_SUBJECT'],'azp':'controlplane-frontend'},tenant_id=uuid.UUID(os.environ['FIXTURE_TENANT'])))"],
+                    "import os,uuid; import auth_service.app; from auth_service.session_store import issue; print('FIXTURE_TOKEN='+issue('renter', claims={'sub':os.environ['FIXTURE_SUBJECT'],'azp':'controlplane-frontend'},tenant_id=uuid.UUID(os.environ['FIXTURE_TENANT']))[0])"],
                     environment={'FIXTURE_SUBJECT':subject,'FIXTURE_TENANT':target_tenant})
                 assert tenant_token.exit_code==0, 'Native fixture tenant token creation failed'
                 context_headers[mode]={'Authorization':'Bearer '+next(line.removeprefix('FIXTURE_TOKEN=') for line in tenant_token.output.decode().splitlines() if line.startswith('FIXTURE_TOKEN=')),

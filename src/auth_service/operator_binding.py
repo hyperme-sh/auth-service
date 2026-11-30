@@ -3,9 +3,9 @@ import os
 import uuid
 
 from controlplane_api.config import settings
+from auth_service.identity_owner import call
 from api.domain.operator.population import SEEDED_TEST_ADMIN_OPERATOR_CLAIMS
 from api.infrastructure.persistence.tenant_membership import MARKETPLACE_TENANT_ID
-from auth_service.test_operator_seed import provision_operator, eligible as test_eligible
 
 PRODUCTION_ISSUER = "https://auth.hyperme.sh/realms/controlplane"
 ROLE = "entra-network-operator"
@@ -38,13 +38,12 @@ def eligible(claims, tenant_id):
 async def provision(claims, tenant_id, session=None):
     if eligible(claims, tenant_id):
         # No durable operator permissions: each session must prove the binding.
-        await provision_operator(claims, tenant_id, email=claims["email"].strip().lower(),
-                                 role_name=ROLE, permissions=(), session=session)
+        await call("provision-operator", claims=claims, tenant_id=str(tenant_id))
 
 
 def permissions(claims, tenant_id, role_name, proposed):
     if settings.keycloak_issuer.rstrip("/") != PRODUCTION_ISSUER:
-        if role_name == "test-network-operator" and not test_eligible(claims, tenant_id):
+        if role_name == "test-network-operator":
             return [p for p in proposed if not p.startswith("operator:")]
         return proposed
     result = [p for p in proposed if not p.startswith("operator:")]

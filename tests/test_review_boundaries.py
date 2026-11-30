@@ -59,7 +59,7 @@ async def test_public_enrollment_rejects_foreign_tenant_before_write(header,monk
 async def test_marketplace_enrollment_remains_available(monkeypatch):
     from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
     from auth_service.enrollment import EnrollmentGrantResult
-    grant=AsyncMock(return_value=EnrollmentGrantResult(granted=('renter',),refused=(),wallet_address=None))
+    grant=AsyncMock(return_value=EnrollmentGrantResult(granted=('renter',),refused=()))
     monkeypatch.setattr(routes,'grant_held_roles',grant)
     response=await routes.auth_enrollment_grant(EnrollmentGrantRequest(tenant_id=MARKETPLACE_TENANT_ID,held_roles=['renter']),Request({'type':'http','headers':[]}),AuthMeResponse(sub='caller'),AsyncMock())
     assert response.granted == ['renter'] or response.granted == ('renter',)
@@ -94,7 +94,6 @@ def test_org_admin_enrollment_requires_target_tenant_authority(scope, role):
 async def test_foreign_admin_enrollment_does_not_write_membership(monkeypatch):
     from user_service import identity_enrollment as enrollment
     from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
-    monkeypatch.setattr(enrollment, '_bound_wallet', AsyncMock(return_value=None))
     monkeypatch.setattr(enrollment, '_get_or_create_role', AsyncMock())
     monkeypatch.setattr(enrollment, '_require_tenant', AsyncMock())
     monkeypatch.setattr(enrollment, 'set_current_tenant_id_guc', AsyncMock())

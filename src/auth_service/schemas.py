@@ -39,41 +39,6 @@ class SwitchTenantRequest(BaseModel):
     )
 
 
-class SiweNonceRequest(BaseModel):
-    address: str = Field(
-        description="EIP-55 or hex wallet the identified person will sign."
-    )
-    chain_id: int | None = Field(default=None, ge=1, strict=True)
-
-
-class SiweNonceResponse(BaseModel):
-    nonce: str
-    issued_at: str
-    domain: str
-    uri: str
-    statement: str
-    version: str
-    chain_id: int
-    message: str
-
-
-class SiweBindRequest(BaseModel):
-    message: str = Field(
-        max_length=16384,
-        description="EIP-4361 SIWE message. Signature is verified, not stored.",
-    )
-    signature: str = Field(
-        max_length=32770, description="personal_sign of message. Never persisted."
-    )
-
-
-class WalletBindingResponse(BaseModel):
-    keycloak_sub: str
-    email: str | None = None
-    wallet_address: str
-    bound: bool = True
-
-
 class EnrollmentGrantRequest(BaseModel):
     tenant_id: uuid.UUID = Field(
         default=MARKETPLACE_TENANT_ID,
@@ -97,7 +62,6 @@ class EnrollmentGrantRequest(BaseModel):
 class EnrollmentGrantResponse(BaseModel):
     granted: list[str]
     refused: list[str]
-    wallet_address: str | None = None
     device_enrolled: bool = False
     renter: dict | None = None
     host: dict | None = None
@@ -109,16 +73,6 @@ class TokenBundleResponse(BaseModel):
     refresh_token: str | None = None
     expires_in: int | None = None
     token_type: str = "Bearer"
-
-
-class SmokeSessionResponse(BaseModel):
-    """Short-lived tenant session for the test-plane smoke renter. Not a stored key."""
-
-    access_token: str
-    expires_in: int
-    token_type: str = "Bearer"
-    tenant_id: uuid.UUID
-    user_id: uuid.UUID
 
 
 class AuthMeResponse(BaseModel):

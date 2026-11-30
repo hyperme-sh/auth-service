@@ -66,7 +66,7 @@ async def test_scoped_context_rechecks_current_owner(scoped_owner,monkeypatch,re
     g=scoped_owner;now=int(time.time())
     tenant={'sub':g['subject'],'tenant_id':g['tenant_id'],'spanopticon_auth':'tenant_session','azp':'controlplane-frontend','scope_version':1,'organization_id':g['organization_id'],'network_id':g['network_id'],'scope_generation':g['generation'],'scope_manifest_sha256':g['manifest_sha256']}
     origin={'iss':context.settings.keycloak_issuer.rstrip('/'),'sub':g['subject'],'azp':'controlplane-frontend','sid':'local-session','exp':now+300,'iat':now,'auth_time':now,'acr':'1','amr':['pwd']}
-    monkeypatch.setattr(context,'try_decode_tenant_session_jwt',lambda t:tenant)
+    monkeypatch.setattr(context.session_store, 'verify', lambda token, *, purposes: tenant)
     monkeypatch.setattr(context,'get_keycloak_jwt_validator',lambda:type('Validator',(),{'validate':AsyncMock(return_value=origin)})())
     monkeypatch.setattr(context,'confidential_introspection_credentials',lambda:('local','secret'))
     monkeypatch.setattr(context,'introspect_access_token',AsyncMock(return_value={'active':True,'sub':g['subject'],'client_id':'controlplane-frontend'}))
@@ -123,7 +123,7 @@ async def test_startup_mode_refuses_older_unscoped_context(monkeypatch,verificat
     tenant={'sub':subject,'tenant_id':tid,'spanopticon_auth':'tenant_session','azp':'controlplane-frontend'}
     origin={'iss':context.settings.keycloak_issuer.rstrip('/'),'sub':subject,'azp':'controlplane-frontend',
             'sid':'startup-session','exp':now+300,'iat':now,'auth_time':now,'acr':'1','amr':['pwd']}
-    monkeypatch.setattr(context,'try_decode_tenant_session_jwt',lambda t:tenant)
+    monkeypatch.setattr(context.session_store, 'verify', lambda token, *, purposes: tenant)
     monkeypatch.setattr(context,'get_keycloak_jwt_validator',lambda:type('Validator',(),{'validate':AsyncMock(return_value=origin)})())
     monkeypatch.setattr(context,'confidential_introspection_credentials',lambda:('local','secret'))
     monkeypatch.setattr(context,'introspect_access_token',AsyncMock(return_value={'active':True,'sub':subject,'client_id':'controlplane-frontend'}))
@@ -132,62 +132,3 @@ async def test_startup_mode_refuses_older_unscoped_context(monkeypatch,verificat
     response=await context.session_context(request,verification=verification)
     assert response.status_code==403
     fallback.assert_not_called()
-
-
-@pytest.mark.parametrize('foreign',['tenant','organization'])
-async def test_admitted_scoped_session_refuses_foreign_selection_before_owner(app,http_client,scoped_owner,monkeypatch,foreign):
-    from controlplane_identity.nightly import admitted_run
-    from test_nightly_state import REGISTER, SCOPE
-    SCOPE = {**SCOPE, 'organization': str(uuid.uuid4())}
-    g=scoped_owner
-    g.update(subject=SCOPE['subject'],tenant_id=SCOPE['tenant'],organization_id=SCOPE['organization'])
-    async def claims():return {'sub':g['subject'],'azp':'controlplane-frontend','nightly_run':{k:REGISTER[k] for k in ('run','generation')}}
-    app.dependency_overrides[deps.get_access_token_claims]=claims
-    async def unexpected(*args):raise AssertionError('Foreign selection reached membership owner')
-    monkeypatch.setattr('auth_service.scoped_session.current_scope',unexpected)
-    body={'tenant_id':g['tenant_id'],'organization_id':g['organization_id']}
-    body[foreign+'_id']=str(uuid.uuid4())
-    try:
-        with admitted_run(dict(version=1,run=REGISTER['run'],generation=REGISTER['generation'],scope=SCOPE,operation=str(uuid.uuid4()))):
-            response=await http_client.post('/auth/scoped-session',headers={'Authorization':'Bearer local-browser'},json=body)
-        assert response.status_code==403
-    finally:app.dependency_overrides.pop(deps.get_access_token_claims,None)
-
-
-async def test_synthetic_organization_scope_does_not_require_global_scope_cutover(monkeypatch):
-    from auth_service import scoped_session as sessions, startup_identity
-
-    subject, tenant, organization, foreign = (uuid.uuid4() for _ in range(4))
-    stamp = 'a' * 64
-    config = {
-        'owner': {'tenant_id': str(tenant), 'network_id': 'hyperme.sh'},
-        'binding': {'version': 2, 'oidc': {'broker': 'startup-nightly', 'broker_subject': str(subject)},
-                    'organizations': {'nightly': {'organization_id': str(organization)}}},
-    }
-    body = {'subject': str(subject), 'user_id': str(subject), 'network_id': 'hyperme.sh',
-            'tenant_id': str(tenant), 'organization_id': str(organization), 'role': 'admin',
-            'can_purchase': False, 'generation': 'startup-v1', 'manifest_sha256': stamp}
-    monkeypatch.setenv('STARTUP_IDENTITY_ENABLED', '1')
-    monkeypatch.delenv('AUTH_SCOPE_GENERATION', raising=False)
-    monkeypatch.setattr(startup_identity, 'configuration', lambda: config)
-    monkeypatch.setattr(sessions, 'fingerprint', lambda mapping: stamp)
-    owner = AsyncMock(return_value=body)
-    monkeypatch.setattr(startup_identity, 'owner', owner)
-
-    assert not startup_identity.requires_scoped_session(foreign, {'sub': 'ordinary-user'})
-    assert startup_identity.requires_scoped_session(foreign, {'sub': str(subject)})
-    assert startup_identity.requires_scoped_session(foreign, {'login_provider': 'startup-nightly'})
-    assert startup_identity.requires_scoped_session(tenant, {'sub': 'ordinary-user'})
-    assert await current_scope(str(subject), foreign, organization) is None
-    assert await current_scope(str(subject), tenant, foreign) is None
-    assert await current_scope(str(foreign), tenant, organization) is None
-    owner.assert_not_awaited()
-
-    grant = await current_scope(str(subject), tenant, organization)
-    assert grant.organization_id == organization and grant.generation == 'startup-v1'
-    owner.assert_awaited_once_with('scope', config, subject=str(subject), tenant_id=str(tenant),
-                                  organization_id=str(organization))
-
-    owner.return_value = body | {'manifest_sha256': 'b' * 64}
-    with pytest.raises(ScopeUnavailable):
-        await current_scope(str(subject), tenant, organization)

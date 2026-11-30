@@ -12,10 +12,6 @@ import stat
 from urllib.parse import urlsplit
 from uuid import UUID
 
-TEST_BROKER = 'startup-nightly'
-TEST_UPSTREAM = 'https://auth.test.hyperme.sh/realms/startup-nightly'
-TEST_ISSUER = 'https://auth.test.hyperme.sh/realms/controlplane'
-TEST_OPERATOR_EMAIL = 'owner@startup-nightly.invalid'
 PRODUCTION_PORTAL_ISSUER = 'https://auth.hyperme.sh/realms/controlplane'
 FYBERLABS_ONLY = frozenset(('fyberlabs',))
 
@@ -80,32 +76,23 @@ def canonical_binding(raw):
             raise InvalidBinding()
         doc = json.loads(raw.decode('utf-8'), object_pairs_hook=unique_object)
         version = doc.get('version') if type(doc) is dict else None
-        if type(version) is not int or version not in (1, 2):
+        if type(version) is not int or version != 1:
             raise InvalidBinding()
-        provider = 'entra' if version == 1 else 'oidc'
-        fields(doc, ('version', provider, 'sea_public_key', 'organizations', 'platform_admin', 'keycloak_admin'))
+        fields(doc, ('version', 'entra', 'sea_public_key', 'organizations', 'platform_admin', 'keycloak_admin'))
         sea_key(doc['sea_public_key'])
-        if provider == 'entra':
-            entra = doc['entra']
-            fields(entra, ('tenant_id', 'object_id', 'issuer', 'audience', 'subject', 'broker'))
-            for name in ('tenant_id', 'object_id', 'audience'):
-                identifier(entra[name])
-            if entra['issuer'] != 'https://login.microsoftonline.com/' + entra['tenant_id'] + '/v2.0':
-                raise InvalidBinding()
-            if type(entra['subject']) is not str or not re.fullmatch(r'[\x21-\x7e]{1,256}', entra['subject']):
-                raise InvalidBinding()
-            label(entra['broker'])
-        else:
-            oidc = doc['oidc']
-            fields(oidc, ('issuer', 'subject', 'broker', 'broker_subject'))
-            identifier(oidc['subject'])
-            identifier(oidc['broker_subject'])
-            if oidc['issuer'] != TEST_UPSTREAM or oidc['broker'] != TEST_BROKER or oidc['subject'] == oidc['broker_subject']:
-                raise InvalidBinding()
+        entra = doc['entra']
+        fields(entra, ('tenant_id', 'object_id', 'issuer', 'audience', 'subject', 'broker'))
+        for name in ('tenant_id', 'object_id', 'audience'):
+            identifier(entra[name])
+        if entra['issuer'] != 'https://login.microsoftonline.com/' + entra['tenant_id'] + '/v2.0':
+            raise InvalidBinding()
+        if type(entra['subject']) is not str or not re.fullmatch(r'[\x21-\x7e]{1,256}', entra['subject']):
+            raise InvalidBinding()
+        label(entra['broker'])
         organizations = doc['organizations']
         if type(organizations) is not dict:
             raise InvalidBinding()
-        scoped_owner = version == 1 and organizations.keys() == FYBERLABS_ONLY
+        scoped_owner = organizations.keys() == FYBERLABS_ONLY
         if not scoped_owner:
             fields(organizations, ORGANIZATIONS)
         ids = set()
@@ -128,8 +115,6 @@ def canonical_binding(raw):
         fields(doc['keycloak_admin'], ('realm', 'enabled'))
         label(doc['keycloak_admin']['realm'])
         if type(doc['keycloak_admin']['enabled']) is not bool:
-            raise InvalidBinding()
-        if version == 2 and doc['keycloak_admin'] != {'realm': 'controlplane', 'enabled': False}:
             raise InvalidBinding()
         if scoped_owner and (
             organizations['fyberlabs']['roles'] != ['owner']
@@ -207,9 +192,6 @@ def validate(value):
         _ = parsed.port
         if type(audience) is not str or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}', audience):
             raise InvalidBinding()
-        if binding['version'] == 2 and (issuer != TEST_ISSUER or owner['network_id'] != 'hyperme.sh'
-                or owner['profile']['email'] != TEST_OPERATOR_EMAIL):
-            raise InvalidBinding()
         if binding['organizations'].keys() == FYBERLABS_ONLY and (
             owner['network_id'] != 'hyperme.sh'
             or issuer != PRODUCTION_PORTAL_ISSUER
@@ -257,12 +239,9 @@ def verify_claims(config, claims, *, expected_subject=None):
             len(set(audiences)) != len(audiences) or broker['audience'] not in audiences):
         raise InvalidBinding()
     expected = {'iss': broker['issuer']}
-    if binding['version'] == 1:
-        entra = binding['entra']
-        expected.update(login_provider=entra['broker'], entra_tenant_id=entra['tenant_id'],
-                        entra_object_id=entra['object_id'])
-    else:
-        expected.update(login_provider=TEST_BROKER, sub=binding['oidc']['broker_subject'], azp=broker['audience'])
+    entra = binding['entra']
+    expected.update(login_provider=entra['broker'], entra_tenant_id=entra['tenant_id'],
+                    entra_object_id=entra['object_id'])
     if any(type(claims.get(key)) is not str or claims[key] != value for key, value in expected.items()):
         raise InvalidBinding()
     if claims.get('azp') not in (None, broker['audience']) or 'spanopticon_auth' in claims or 'purpose' in claims:

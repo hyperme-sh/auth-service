@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import secrets
 import uuid
 from typing import Annotated
@@ -9,7 +8,6 @@ import jwt
 import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from controlplane_api.event_types import AUTH_LOGIN_SUCCESS_V1, AUTH_TOKEN_ISSUED_V1
@@ -20,11 +18,7 @@ from api.domain.operator.population import (
     hosted_domains_from_claims,
     tenant_session_permissions,
 )
-from api.infrastructure.security.tenant_session_jwt import (
-    TTL_SECONDS as TENANT_SESSION_TTL_SECONDS,
-    mint_tenant_session_jwt,
-    is_smoke_session,
-)
+from auth_service import session_store
 from controlplane_events.payloads import AuthLoginSuccessPayload, AuthTokenIssuedPayload
 
 from auth_service.claims import (
@@ -53,26 +47,12 @@ from auth_service.schemas import (
     LoginStartRequest,
     LoginStartResponse,
     RefreshTokenRequest,
-    SiweBindRequest,
-    SiweNonceRequest,
-    SiweNonceResponse,
-    SmokeSessionResponse,
     SwitchTenantRequest,
     TokenBundleResponse,
-    WalletBindingResponse,
 )
-from auth_service.smoke_oidc import (
-    SmokeOidcRejected,
-    SmokeOidcUnavailable,
-    smoke_oidc_enabled,
-    verify_github_actions_oidc,
-)
-from auth_service.siwe import SiweError
-from auth_service.siwe_nonces import ChallengeStore, SiweStoreUnavailable
 from auth_service.tenant_switch import authorize_tenant_switch
 from auth_service.host_setup import authorize_host_setup
 from auth_service.token_validation import unsafe_subject_from_token
-from auth_service.wallet_bind import bind_wallet, get_wallet_binding, issue_siwe_nonce
 
 from auth_service.connect_session import router as connect_session_router
 
@@ -82,24 +62,8 @@ from auth_service.scoped_session import router as scoped_session_router
 router.include_router(scoped_session_router)
 from auth_service.startup_routes import router as startup_router
 router.include_router(startup_router)
-logger = logging.getLogger(__name__)
 FORUM_TEST_HOST_TENANT = uuid.UUID("afee9b29-1706-5590-bbbf-e58df8945ac0")
 FORUM_TEST_ISSUER = "https://auth.test.hyperme.sh/realms/controlplane"
-
-
-def _smoke_json(
-    status_code: int,
-    code: str,
-    detail: str,
-    *,
-    error: str | None = None,
-) -> JSONResponse:
-    """Typed smoke failure. ``error`` is an exception class name, never a message."""
-
-    body: dict[str, str] = {"detail": detail, "code": code}
-    if error:
-        body["error"] = error
-    return JSONResponse(status_code=status_code, content=body)
 
 
 def _unsafe_payload(access_token: str) -> dict:
@@ -159,11 +123,6 @@ async def auth_callback(code: str, state: str | None = None) -> TokenBundleRespo
         )
 
     payload = _unsafe_payload(access)
-    # The bundle came from the native issuer exchange. This additional check
-    # only refuses original-run output; it never supplies authentication.
-    from auth_service.nightly_runtime import verify_claims
-    try: await verify_claims(payload)
-    except Exception: raise HTTPException(403, 'Original run required') from None
     sub = unsafe_subject_from_token(access) or "unknown"
     tid = tenant_uuid_from_claims(payload)
     idp = identity_provider_from_claims(payload)
@@ -217,11 +176,6 @@ async def auth_refresh(body: RefreshTokenRequest) -> TokenBundleResponse:
             detail="Token response missing access_token",
         )
     payload = _unsafe_payload(access)
-    # The bundle came from the native issuer exchange. This additional check
-    # only refuses original-run output; it never supplies authentication.
-    from auth_service.nightly_runtime import verify_claims
-    try: await verify_claims(payload)
-    except Exception: raise HTTPException(403, 'Original run required') from None
     sub = unsafe_subject_from_token(access) or "unknown"
     tid = tenant_uuid_from_claims(payload)
     await outbox.publish_auth_event(
@@ -252,7 +206,7 @@ async def auth_refresh(body: RefreshTokenRequest) -> TokenBundleResponse:
         "Keycloak / M2M tokens have no tenant claim. After the actor is a "
         "member of the tenant (or has HOST_MANAGE_TENANTS), this mints a "
         "short-lived session JWT that carries tenant_id and the role's "
-        "permissions. The pan-test admin seed also receives operator claims. "
+        "permissions. "
         "Inside OPERATOR_OIDC_DOMAIN, OPERATOR_OIDC_GROUP_MAP and "
         "OPERATOR_OIDC_USER_MAP add operator and owner claims. "
         "X-Tenant-ID alone is not enough — do not use this to weaken mint."
@@ -265,16 +219,10 @@ async def auth_switch_tenant(
     user: CurrentAuthUser,
     claims: Annotated[dict, Depends(get_access_token_claims)],
 ) -> TokenBundleResponse:
-    from controlplane_identity.nightly import current_binding, require
-    binding = current_binding()
-    if binding is not None:
-        require(str(body.tenant_id) == binding['scope']['tenant'])
     from auth_service.startup_identity import requires_scoped_session
 
-    if requires_scoped_session(body.tenant_id, claims):
+    if requires_scoped_session():
         raise HTTPException(403,"Use the explicit scoped-session endpoint",headers={"Cache-Control":"no-store"})
-    if is_smoke_session(claims):
-        raise ForbiddenException("Smoke session cannot switch tenant")
     raw = request.headers.get("X-Tenant-ID")
     if raw:
         try:
@@ -290,19 +238,10 @@ async def auth_switch_tenant(
                 detail="X-Tenant-ID must match tenant in request body",
             )
 
-    from auth_service.test_operator_seed import (
-        ensure_seeded_host_role,
-        provision_test_operator,
-    )
-
     from auth_service import operator_binding
 
     try:
-        await provision_test_operator(claims, body.tenant_id)
-        denial = await ensure_seeded_host_role(claims, body.tenant_id)
         await operator_binding.provision(claims, body.tenant_id)
-        if denial:
-            raise ForbiddenException(denial)
         grant = await authorize_tenant_switch(user, body.tenant_id)
     except (httpx.HTTPError, ValueError, RuntimeError) as exc:
         raise HTTPException(503, 'Tenant membership authority unavailable',
@@ -316,7 +255,8 @@ async def auth_switch_tenant(
         groups=groups_from_claims(claims) if not claims.get("spanopticon_auth") else [],
         hosted_domains=hosted_domains_from_claims(claims),
     )
-    access = mint_tenant_session_jwt(
+    access, expires_in = session_store.issue(
+        "renter",
         claims={**claims, "permissions": [], "realm_access": {"roles": []}, "groups": list(grant.groups)},
         tenant_id=body.tenant_id,
         extra_roles=[grant.role_name],
@@ -325,11 +265,6 @@ async def auth_switch_tenant(
         ),
     )
     payload = _unsafe_payload(access)
-    # The bundle came from the native issuer exchange. This additional check
-    # only refuses original-run output; it never supplies authentication.
-    from auth_service.nightly_runtime import verify_claims
-    try: await verify_claims(payload)
-    except Exception: raise HTTPException(403, 'Original run required') from None
     sub = unsafe_subject_from_token(access) or user.sub or "unknown"
     await outbox.publish_auth_event(
         token=access,
@@ -344,232 +279,8 @@ async def auth_switch_tenant(
     return TokenBundleResponse(
         access_token=access,
         refresh_token=None,
-        expires_in=TENANT_SESSION_TTL_SECONDS,
+        expires_in=expires_in,
         token_type="Bearer",
-    )
-
-
-def _bearer_token(request: Request) -> str:
-    raw = request.headers.get("Authorization") or ""
-    scheme, _, token = raw.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="GitHub OIDC token required",
-        )
-    return token.strip()
-
-
-@router.post(
-    settings.smoke_session_route,
-    response_model=SmokeSessionResponse,
-    summary="Mint a test-plane smoke renter session from GitHub OIDC",
-    description=(
-        "Test plane only. Verifies a GitHub Actions OIDC token for "
-        "Environment test, enrolls the configured smoke identity on the marketplace "
-        "tenant, and returns a short-lived tenant-session JWT. The smoke "
-        "job uses that JWT on the existing api-keys and lease routes. "
-        "Not a stored credential. Not a Keycloak admin call. "
-        "Off unless the configured enable flag is 1. Startup refuses that flag "
-        "when the issuer or host has no .test."
-    ),
-)
-async def auth_smoke_session(
-    request: Request,
-) -> SmokeSessionResponse | JSONResponse:
-    # Flag and token checks run before the database. A disabled route stays
-    # 404, and a rejected OIDC token stays 401, with no session opened.
-    if not smoke_oidc_enabled():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    token = _bearer_token(request)
-    try:
-        verify_github_actions_oidc(token)
-    except SmokeOidcUnavailable:
-        return _smoke_json(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "github_jwks_unreachable",
-            "GitHub OIDC JWKS unreachable",
-        )
-    except SmokeOidcRejected:
-        return _smoke_json(
-            status.HTTP_401_UNAUTHORIZED,
-            "github_oidc_rejected",
-            "GitHub OIDC token rejected",
-        )
-    from api.infrastructure.persistence.tenant_membership import MARKETPLACE_TENANT_ID
-    from auth_service.session_membership import authorize_session_member
-
-    identity = AuthMeResponse(
-        sub=settings.smoke_session_subject,
-        email=settings.smoke_session_email,
-        preferred_username=settings.smoke_session_username,
-        roles=["renter"],
-        groups=["renter"],
-    )
-    try:
-        granted = await grant_held_roles(
-            None,
-            identity,
-            tenant_id=MARKETPLACE_TENANT_ID,
-            requested=["renter"],
-        )
-        if granted.refused:
-            return _smoke_json(
-                status.HTTP_403_FORBIDDEN,
-                "smoke_enrollment_refused",
-                "smoke renter enrollment refused",
-            )
-        member = await authorize_session_member(settings.smoke_session_subject, MARKETPLACE_TENANT_ID)
-        if member is None:
-            return _smoke_json(
-                status.HTTP_403_FORBIDDEN,
-                "smoke_membership_refused",
-                "smoke renter membership refused",
-            )
-
-        access = mint_tenant_session_jwt(
-            claims={
-                "sub": str(member.user_id),
-                "email": settings.smoke_session_email,
-                "preferred_username": settings.smoke_session_username,
-                "azp": settings.smoke_oidc_audience,
-                "scope": "openid",
-                "smoke_session": True,
-                settings.smoke_session_claim: True,
-                "realm_access": {"roles": ["renter"]},
-                "groups": ["renter"],
-            },
-            tenant_id=MARKETPLACE_TENANT_ID,
-            extra_roles=["renter"],
-        )
-        await outbox.publish_auth_event(
-            token=access,
-            tenant_id=MARKETPLACE_TENANT_ID,
-            event_type=AUTH_TOKEN_ISSUED_V1,
-            payload=AuthTokenIssuedPayload(
-                subject=str(member.user_id),
-                grant_type=settings.smoke_session_claim,
-                client_id=settings.smoke_oidc_audience,
-            ).model_dump(mode="json"),
-        )
-    except EnrollmentError:
-        return _smoke_json(
-            status.HTTP_400_BAD_REQUEST,
-            "smoke_enrollment_failed",
-            "smoke renter enrollment failed",
-        )
-    except ForbiddenException:
-        raise
-    except Exception as exc:
-        # Class name only. The message can carry a SQL row or a token.
-        logger.exception("smoke session failed")
-        return _smoke_json(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "smoke_session_failed",
-            "smoke session failed",
-            error=type(exc).__name__,
-        )
-    return SmokeSessionResponse(
-        access_token=access,
-        expires_in=TENANT_SESSION_TTL_SECONDS,
-        token_type="Bearer",
-        tenant_id=MARKETPLACE_TENANT_ID,
-        user_id=member.user_id,
-    )
-
-
-def siwe_nonce_store(request: Request) -> ChallengeStore:
-    store = getattr(request.app.state, "siwe_nonce_store", None)
-    if store is None:
-        raise HTTPException(503, "SIWE nonce storage is not configured")
-    return store
-
-
-@router.post(
-    "/siwe/nonce",
-    response_model=SiweNonceResponse,
-    summary="Issue an EIP-4361 nonce for the identified Keycloak person",
-    description=(
-        "Keycloak OIDC remains the login. This nonce is only for binding one "
-        "wallet to that same person. Password grant stays off."
-    ),
-    openapi_extra={"security": [{"BearerAuth": []}]},
-)
-async def auth_siwe_nonce(
-    body: SiweNonceRequest,
-    user: CurrentAuthUser,
-    store: ChallengeStore = Depends(siwe_nonce_store),
-) -> SiweNonceResponse:
-    try:
-        issued = await issue_siwe_nonce(
-            user, address=body.address, chain_id=body.chain_id, store=store
-        )
-    except SiweStoreUnavailable:
-        raise HTTPException(503, "SIWE nonce storage temporarily unavailable") from None
-    except SiweError as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    return SiweNonceResponse(
-        nonce=issued.nonce,
-        issued_at=issued.issued_at,
-        domain=issued.domain,
-        uri=issued.uri,
-        statement=issued.statement,
-        version=issued.version,
-        chain_id=issued.chain_id,
-        message=issued.message,
-    )
-
-
-@router.post(
-    "/siwe/bind",
-    response_model=WalletBindingResponse,
-    summary="Bind one SIWE wallet onto the identified Keycloak person",
-    description=(
-        "Verifies EIP-4361 and stores the recovered address only. "
-        "Not a second login. Signature is not stored or returned."
-    ),
-    openapi_extra={"security": [{"BearerAuth": []}]},
-)
-async def auth_siwe_bind(
-    body: SiweBindRequest,
-    user: CurrentAuthUser,
-    store: ChallengeStore = Depends(siwe_nonce_store),
-    session: AsyncSession = Depends(get_db_session),
-) -> WalletBindingResponse:
-    try:
-        bound = await bind_wallet(
-            session, user, message=body.message, signature=body.signature, store=store
-        )
-    except SiweStoreUnavailable:
-        raise HTTPException(503, "SIWE nonce storage temporarily unavailable") from None
-    except SiweError as e:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=str(e)) from e
-    return WalletBindingResponse(
-        keycloak_sub=bound.keycloak_sub,
-        email=bound.email,
-        wallet_address=bound.wallet_address,
-        bound=True,
-    )
-
-
-@router.get(
-    "/siwe/me",
-    response_model=WalletBindingResponse,
-    summary="Wallet bound to the identified Keycloak person",
-    openapi_extra={"security": [{"BearerAuth": []}]},
-)
-async def auth_siwe_me(
-    user: CurrentAuthUser,
-    session: AsyncSession = Depends(get_db_session),
-) -> WalletBindingResponse:
-    bound = await get_wallet_binding(session, user.sub)
-    if bound is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No wallet bound")
-    return WalletBindingResponse(
-        keycloak_sub=bound.keycloak_sub,
-        email=bound.email,
-        wallet_address=bound.wallet_address,
-        bound=True,
     )
 
 
@@ -586,7 +297,7 @@ async def enrollment_marketplace() -> dict[str, str]:
     response_model=EnrollmentGrantResponse,
     summary="Add renter or host, then INSERT marketplace membership",
     description=(
-        "Workflow/job after Keycloak identify + SIWE bind. Membership is an "
+        "Workflow after Keycloak sign-in. Membership is an "
         "internal users-row write for the existing tenant (service, not the "
         "renter JWT). Not POST /api/v1/users self-join. Not POST /api/v1/tenants/. "
         "May add renter or host for the identified person, then INSERT the "
@@ -688,15 +399,13 @@ async def host_setup_session(
     request: Request,
     claims: Annotated[dict, Depends(host_setup_claims)],
 ) -> TokenBundleResponse:
-    from api.infrastructure.security.tenant_session_jwt import mint_host_setup_session
-
     header = request.headers.get("X-Tenant-ID")
     if header and header != str(body.tenant_id):
         raise ForbiddenException("X-Tenant-ID must match tenant in request body")
     grant = await authorize_host_setup(str(claims["sub"]), body.tenant_id)
     if grant is None:
         raise ForbiddenException("Active unbanned host membership required in this tenant")
-    token = mint_host_setup_session(claims=claims, tenant_id=body.tenant_id)
+    token, expires_in = session_store.issue("host_setup", claims=claims, tenant_id=body.tenant_id)
     await outbox.publish_auth_event(
         token=token,
         tenant_id=body.tenant_id,
@@ -710,7 +419,7 @@ async def host_setup_session(
     return TokenBundleResponse(
         access_token=token,
         refresh_token=None,
-        expires_in=TENANT_SESSION_TTL_SECONDS,
+        expires_in=expires_in,
         token_type="Bearer",
     )
 

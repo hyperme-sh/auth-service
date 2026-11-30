@@ -104,7 +104,7 @@ async def test_setup_grant_cannot_request_other_roles(http_client, tenant_uuid, 
 async def test_host_membership_grant_drops_other_identity_authority(http_client, tenant_uuid, oidc, monkeypatch):
     from auth_service.enrollment import EnrollmentGrantResult
     _, issue = oidc
-    grant = AsyncMock(return_value=EnrollmentGrantResult(granted=("host",), refused=(), wallet_address=None))
+    grant = AsyncMock(return_value=EnrollmentGrantResult(granted=("host",), refused=()))
     monkeypatch.setattr(routes, "grant_held_roles", grant)
     response = await http_client.post("/auth/host-setup/enrollment/grant",
         headers={"Authorization": "Bearer " + issue(realm_access={"roles": ["admin"]}, groups=["admin"])},
