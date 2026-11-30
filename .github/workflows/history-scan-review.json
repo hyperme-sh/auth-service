@@ -1430,5 +1430,21 @@
     "classification": "Explicit documentation placeholder replace-with-32-plus-characters; not a credential",
     "source_object": "44e674bdf18d122c2978b894c278ce18707a5e7c",
     "source_path": "README.md"
+  },
+  {
+    "file": "33fded1b209965a561f8a4ebe2b42453961a338f.txt",
+    "sha256": "bc43f9d82fa8e3488abbdb4091949e08c57006129d509667874995c68943c059",
+    "rule": "generic-api-key",
+    "start": 137,
+    "end": 137,
+    "classification": "Explicit documentation placeholder; not a credential"
+  },
+  {
+    "file": "ae98d8904833fd8238dbe81128523ebf65e80056.txt",
+    "sha256": "6c46b58b4c60c9f5bb4a8f5f5f2507e7f15ee214c451da292f628fa47e3bcd29",
+    "rule": "generic-api-key",
+    "start": 7,
+    "end": 7,
+    "classification": "Verified SHA256 of the checked-in Auth startup contract derivative"
   }
 ]
