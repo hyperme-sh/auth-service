@@ -1,9 +1,9 @@
 {
-  "wheel": "user_service-0.1.0-py3-none-any.whl",
-  "sha256": "66959eb1a02a1e751dbe2a20183013a5c3c4816145931d2c00b2dab6b64ecf99",
-  "source_revision": "12ea31f4d951354537c33b2d2a1924f2c49f8af0",
+  "wheel": "user_service-0.1.2-py3-none-any.whl",
+  "sha256": "d4f4209e6d5900e5678db1559935b9b2c648e5c6466d586f8e51172e8ca19e1e",
+  "source_revision": "bda87ecdb22d21f06ccfe5f635313b2ab57e1911",
   "purpose": "native identity-owner test fixture only; not an auth runtime dependency",
-  "source_url": "https://github.com/hyperme-sh/user-service/tree/12ea31f4d951354537c33b2d2a1924f2c49f8af0",
+  "source_url": "https://github.com/hyperme-sh/user-service/tree/bda87ecdb22d21f06ccfe5f635313b2ab57e1911",
   "legacy_router": {
     "path": "legacy_identity_api.py",
     "sha256": "598595e3b4fddf46448424cab5a25a0687aeeca34d600944764f2f90a28b94b1",
