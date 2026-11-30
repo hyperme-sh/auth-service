@@ -51,4 +51,8 @@ def test_patch_rejects_changed_owner_package_contract(monkeypatch):
     handler = next(iter(candidate["packaged_file_sha256"]))
     candidate["packaged_file_sha256"][handler] = "f" * 64
     with unittest.TestCase().assertRaisesRegex(ValueError, "accepted Auth package contract"):
-        compatibility.compare_patch_contract(previous, candidate)
+        compatibility.compare_patch_contract(previous, candidate, previous["packaged_file_sha256"],
+                                             candidate["packaged_file_sha256"])
+    with unittest.TestCase().assertRaisesRegex(ValueError, "qualified runtime"):
+        compatibility.compare_patch_contract(previous, previous, previous["packaged_file_sha256"],
+                                             candidate["packaged_file_sha256"])

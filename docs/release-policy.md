@@ -9,7 +9,8 @@ the OCI package inventory and the revision of its matching source tag. An existi
 with the same qualified image.
 
 Auth patch releases also compare the complete declared package contract with
-the previous tagged contract.
+the previous tagged contract and verify both package file manifests against
+the OCI images.
 
 The first release of a major line uses the owner-qualified candidate. Consumers
 admit published version tags in their own release workflows.
