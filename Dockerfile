@@ -1,5 +1,5 @@
-FROM python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e AS build
-COPY --from=ghcr.io/astral-sh/uv:0.11.26@sha256:3d868e555f8f1dbc324afa005066cd11e1053fc4743b9808ca8025283e65efa5 /uv /usr/local/bin/uv
+FROM python:3.13-alpine AS build
+COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 RUN apk add --no-cache git ca-certificates
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
@@ -12,7 +12,7 @@ COPY .github/workflows/third-party-notices/ /opt/legal-supplements/
 COPY scripts/prepare_notices.py /opt/prepare_notices.py
 RUN /app/.venv/bin/python -I /opt/prepare_notices.py /opt/notices /opt/legal-supplements
 
-FROM python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+FROM python:3.13-alpine
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /opt/notices /usr/share/doc/auth-service/third-party
