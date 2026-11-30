@@ -1446,5 +1446,45 @@
     "start": 7,
     "end": 7,
     "classification": "Verified SHA256 of the checked-in Auth startup contract derivative"
+  },
+  {
+    "file": "97ca788b36525fe861964b2fe04748351f638a82-34.txt",
+    "sha256": "1145dd2392d2fa7d41d8ac260762418d74a3af4bc9b9c3f92989959ab15b259c",
+    "rule": "generic-api-key",
+    "start": 242,
+    "end": 242,
+    "classification": "Verified package or migration source SHA256",
+    "source_object": "900196307b5d0bbd2a7c749aed8eb9f9e92d5fc7",
+    "source_path": "controlplane_db/alembic/versions/20250330_0002_keycloak_sub_nullable_password.py"
+  },
+  {
+    "file": "97ca788b36525fe861964b2fe04748351f638a82-34.txt",
+    "sha256": "1145dd2392d2fa7d41d8ac260762418d74a3af4bc9b9c3f92989959ab15b259c",
+    "rule": "generic-api-key",
+    "start": 251,
+    "end": 251,
+    "classification": "Verified package or migration source SHA256",
+    "source_object": "900196307b5d0bbd2a7c749aed8eb9f9e92d5fc7",
+    "source_path": "controlplane_db/alembic/versions/20250330_0011_api_keys.py"
+  },
+  {
+    "file": "97ca788b36525fe861964b2fe04748351f638a82-34.txt",
+    "sha256": "1145dd2392d2fa7d41d8ac260762418d74a3af4bc9b9c3f92989959ab15b259c",
+    "rule": "generic-api-key",
+    "start": 255,
+    "end": 255,
+    "classification": "Verified package or migration source SHA256",
+    "source_object": "900196307b5d0bbd2a7c749aed8eb9f9e92d5fc7",
+    "source_path": "controlplane_db/alembic/versions/20260907_0015_site_machine_tokens.py"
+  },
+  {
+    "file": "97ca788b36525fe861964b2fe04748351f638a82-34.txt",
+    "sha256": "1145dd2392d2fa7d41d8ac260762418d74a3af4bc9b9c3f92989959ab15b259c",
+    "rule": "generic-api-key",
+    "start": 277,
+    "end": 277,
+    "classification": "Verified package or migration source SHA256",
+    "source_object": "900196307b5d0bbd2a7c749aed8eb9f9e92d5fc7",
+    "source_path": "controlplane_db/alembic/versions/20260925_0037_api_key_last_used.py"
   }
 ]
