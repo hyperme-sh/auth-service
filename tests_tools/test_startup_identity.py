@@ -77,4 +77,4 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
 
     def test_auth_contract_derivative_digest(self):
         source=json.loads((ROOT/'src/auth_service/startup_contract_source.json').read_text())
-        self.assertEqual(source['auth_derivative_sha256'],hashlib.sha256((ROOT/'src/auth_service/_startup_contract.py').read_bytes()).hexdigest())
+        self.assertEqual(source['local_sha256'],hashlib.sha256((ROOT/'src/auth_service/_startup_contract.py').read_bytes()).hexdigest())

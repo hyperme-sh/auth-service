@@ -1445,7 +1445,7 @@
     "rule": "generic-api-key",
     "start": 7,
     "end": 7,
-    "classification": "Verified SHA256 of the checked-in Auth startup contract derivative"
+    "classification": "Public startup contract source checksum"
   },
   {
     "file": "97ca788b36525fe861964b2fe04748351f638a82-34.txt",

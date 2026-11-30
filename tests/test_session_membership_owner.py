@@ -33,7 +33,7 @@ async def test_current_member_sends_only_exact_subject_and_scope(owner):
 @respx.mock
 async def test_context_distinguishes_owner_denial_from_malformed_authority(owner,monkeypatch,body,endpoint):
     tenant=str(uuid.uuid4()); now=int(time.time())
-    monkeypatch.setattr(context,'try_decode_tenant_session_jwt',lambda token:{'tenant_id':tenant,'sub':'subject','spanopticon_auth':'tenant_session','azp':'controlplane-frontend'})
+    monkeypatch.setattr(context.session_store, 'verify', lambda token, *, purposes: {'tenant_id':tenant,'sub':'subject','spanopticon_auth':'tenant_session','azp':'controlplane-frontend'})
     origin={'iss':context.settings.keycloak_issuer.rstrip('/'),'sub':'subject','azp':'controlplane-frontend','sid':'session',
             'exp':now+300,'iat':now,'auth_time':now,'acr':'2','amr':['pwd','otp']}
     monkeypatch.setattr(context,'get_keycloak_jwt_validator',lambda:type('Validator',(),{'validate':AsyncMock(return_value=origin)})())

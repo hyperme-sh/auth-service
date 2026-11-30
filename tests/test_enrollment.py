@@ -9,7 +9,6 @@ import pytest
 from api.common.portal_controls import evaluate_portal_controls
 from api.infrastructure.persistence.tenant_membership import MARKETPLACE_TENANT_ID
 from api.infrastructure.security.tenant_session_jwt import (
-    mint_tenant_session_jwt,
     try_decode_tenant_session_jwt,
 )
 from auth_service.enrollment import (
@@ -220,10 +219,11 @@ async def test_checkout_contract_raw_oidc_403s_tenant_session_does_not(
     Tenant-session JWT already satisfies it. Raw Keycloak OIDC does not.
     This test does not POST checkout or call live pan-test.
     """
-    from auth_service import deps
+    from auth_service import deps, session_store
 
     tenant_id = MARKETPLACE_TENANT_ID
-    session = mint_tenant_session_jwt(
+    session, _ = session_store.issue(
+        "renter",
         claims={
             "sub": "kc-renter",
             "email": "enroll-renter@example.com",
@@ -239,7 +239,7 @@ async def test_checkout_contract_raw_oidc_403s_tenant_session_does_not(
     assert decoded["spanopticon_auth"] == "tenant_session"
     assert decoded["tenant_id"] == str(tenant_id)
     assert decoded["https://spanopticon.dev/tenant_id"] == str(tenant_id)
-    assert decoded.get("purpose") is None
+    assert decoded["purpose"] == "renter"
 
     switched = await http_client.get(
         "/auth/tenant",

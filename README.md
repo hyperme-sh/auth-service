@@ -134,7 +134,7 @@ Host enrollment calls the Hypermesh host-organization API. The token must be at 
 
 ```sh
 export AUTH_HOST_BINDING_URL=http://127.0.0.1:8010
-export HOST_BINDING_INTERNAL_TOKEN=replace-with-32-plus-characters
+export HOST_BINDING_INTERNAL_TOKEN
 ```
 
 Payout and verification routes read a second credential. `AUTH_CONNECT_INTROSPECTION_CLIENT_ID` and `AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET` are a confidential introspection client. The value `controlplane-frontend` is refused for that pair. Email evidence on `/auth/verification-context` stays empty until `AUTH_VERIFICATION_EMAIL_ISSUER` is an `https` issuer matching the token `iss`, the token `azp` is `controlplane-frontend`, `email_verified` is true, and the broker alias is listed in `AUTH_VERIFICATION_EMAIL_PROVIDERS`. The Keycloak `identity_provider` claim has to be present. `AUTH_VERIFICATION_LOCAL_EMAIL_TRUST=true` is the separate switch for tokens with no broker alias.
