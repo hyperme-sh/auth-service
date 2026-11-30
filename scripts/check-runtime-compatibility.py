@@ -103,6 +103,7 @@ from auth_service.app import app
 result = {"openapi": app.openapi()}
 if sys.argv[1] == "package":
     distribution = importlib.metadata.distribution("auth-service")
+    result["package_version"] = distribution.version
     result["package"] = {"packaged_file_sha256": {
         str(path): hashlib.sha256(path.locate().read_bytes()).hexdigest()
         for path in distribution.files
@@ -159,6 +160,8 @@ def main(repository, tag, revision, digest):
     image = f"ghcr.io/{repository}/runtime"
     candidate_runtime = runtime_contract(f"{image}@{digest}", repository, revision,
                                          include_package=True)
+    require(candidate_runtime["package_version"] == tag.removeprefix("v"),
+            "Installed package version differs from the requested OCI tag")
     verify_package_contract(package_contract(repository, revision), candidate_runtime["package"])
     if previous is None:
         return
