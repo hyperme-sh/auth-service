@@ -375,3 +375,9 @@ Infra owns the scheduled fixture under `config/fixtures/auth-canary` and its
 adapter under `scripts/nightly/auth_canary.py`. Its first-parent comparison is a
 source compatibility check. Auth serves canary requests through its normal
 PostgreSQL pool using the same credential and live membership checks.
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.
