@@ -1486,5 +1486,25 @@
     "classification": "Verified package or migration source SHA256",
     "source_object": "900196307b5d0bbd2a7c749aed8eb9f9e92d5fc7",
     "source_path": "controlplane_db/alembic/versions/20260925_0037_api_key_last_used.py"
+  },
+  {
+    "file": "814628f6b2c917e77a45210f97c5b0069dffda25.txt",
+    "sha256": "560976ac395df64a094f1161da5e5294f6234d7740afc73ed55421ceed6dea38",
+    "rule": "generic-api-key",
+    "start": 17,
+    "end": 17,
+    "classification": "Verified SHA-256 of auth_service/keycloak_oidc.py in the Auth wheel contract",
+    "source_object": "814628f6b2c917e77a45210f97c5b0069dffda25",
+    "source_path": "releases/candidate/contract.json"
+  },
+  {
+    "file": "814628f6b2c917e77a45210f97c5b0069dffda25.txt",
+    "sha256": "560976ac395df64a094f1161da5e5294f6234d7740afc73ed55421ceed6dea38",
+    "rule": "generic-api-key",
+    "start": 31,
+    "end": 31,
+    "classification": "Verified SHA-256 of auth_service/token_validation.py in the Auth wheel contract",
+    "source_object": "814628f6b2c917e77a45210f97c5b0069dffda25",
+    "source_path": "releases/candidate/contract.json"
   }
 ]
