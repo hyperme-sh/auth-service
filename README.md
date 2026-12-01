@@ -70,15 +70,15 @@ session manager.
 
 Python 3.13 and [uv](https://docs.astral.sh/uv/) 0.11.26 (the version the package workflow installs).
 
-Git dependencies are exact commits. `uv sync --frozen` needs read access to:
+Git dependencies are exact version tags. `uv sync --frozen` needs read access to:
 
-- `hyperme-sh/controlplane-api` `e7b798a045ca899147a8b1eafb6b9f83565e030f`
-- `hyperme-sh/controlplane-core` `a58b0fd26dd8802735859cb6b26d1ff66223c11f`
-- `hyperme-sh/controlplane-db` `907b9390b3d68aa67903ffec849e9f1d64c17f1f`
-- `hyperme-sh/controlplane-events` `aacf6b04e3e7592586999fb461c1f1998f16f08f`
-- `hyperme-sh/controlplane-identity` `14355f230e15a5acf3b1283e87d5f65aceff35ba`
-- `hyperme-sh/controlplane-tenancy` `c1f37025a93c8b4e38699a42665ce380a66a54fd`
-- `hyperme-sh/user-service` `17b11625766e6ceb2c631f58d02211d776f94bae` (contract package, transitive)
+- `hyperme-sh/controlplane-api` `v0.23.0`
+- `hyperme-sh/controlplane-core` `v0.1.2`
+- `hyperme-sh/controlplane-db` `v0.1.0`
+- `hyperme-sh/controlplane-events` `v0.1.2`
+- `hyperme-sh/controlplane-identity` `v0.15.0`
+- `hyperme-sh/controlplane-tenancy` `v0.14.0`
+- `hyperme-sh/user-service` `v0.1.2` (contract package, transitive)
 
 ```sh
 uv sync --frozen

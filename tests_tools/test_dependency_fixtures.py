@@ -34,7 +34,7 @@ def test_tampered_artifact_fails(root):
 def test_changed_pin_requires_matching_artifact(root, name):
     record = json.loads((root/'tests_artifacts/dependencies/manifest.json').read_text())['dependencies'][0]
     p = root/name
-    p.write_text(p.read_text().replace(record['dependency_revision'], 'a'*40))
+    p.write_text(p.read_text().replace(record['dependency_revision'], 'v9.9.9'))
     with pytest.raises(ValueError, match='dependency'):
         module.verify(root)
 
@@ -68,7 +68,7 @@ def test_tampered_transitive_pin_rejected_even_with_updated_fixture_digest(root)
     with zipfile.ZipFile(wheel) as z: files = {n:z.read(n) for n in z.namelist()}
     metadata, = [n for n in files if n.endswith('.dist-info/METADATA')]
     api = next(r for r in manifest['dependencies'] if r['distribution']=='controlplane-api')
-    files[metadata] = files[metadata].replace(api['dependency_revision'].encode(), b'a'*40)
+    files[metadata] = files[metadata].replace(api['dependency_revision'].encode(), b'v9.9.9')
     with zipfile.ZipFile(wheel,'w') as z:
         for n,b in files.items(): z.writestr(n,b)
     record['sha256'] = hashlib.sha256(wheel.read_bytes()).hexdigest()

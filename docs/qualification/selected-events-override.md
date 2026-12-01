@@ -1,14 +1,13 @@
 # Selected dependency qualification
 
-Package qualification carries only explicit `[tool.uv].override-dependencies`
-into both wheel and rebuilt-sdist installations via uv's `--overrides`, alongside
-the locked public constraints. This reconciles selected private dependency
-revisions without rewriting their distribution metadata or advancing versions.
+`auth-service` pins private dependencies with explicit Git version tags in
+`pyproject.toml` and `uv.lock`. Transitive packages resolve to the same tags, so
+qualification no longer carries a separate `[tool.uv].override-dependencies`
+list.
 
-The isolated fixture in `tests_tools/test_selected_overrides.py` creates local
-wheels and a temporary environment, reproduces conflicting direct URLs with
-constraints alone, and verifies both selected installations with no index or
-network access. It removes only its temporary files after success or failure.
-Its committed source defines the full local lifecycle; run
-`python3 tests_tools/test_selected_overrides.py` before the full native
-`bash scripts/check-package.sh` matrix. No live provider or identity is used.
+The isolated fixture in `tests_tools/test_selected_overrides.py` still
+exercises uv `--overrides` for wheel and rebuilt-sdist installs when a project
+does declare explicit override lines. It removes only its temporary files after
+success or failure. Run `python3 tests_tools/test_selected_overrides.py`
+before the full native `bash scripts/check-package.sh` matrix. No live provider
+or identity is used.
