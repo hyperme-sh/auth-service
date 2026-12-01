@@ -65,7 +65,7 @@ async def test_network_connect_rechecks_current_authority(network_owner,monkeypa
     tenant=dict(sub=g['subject'],tenant_id=g['tenant_id'],spanopticon_auth='tenant_session',azp='controlplane-frontend',scope_version=1,scope_kind='network',organization_id=None,network_id=g['network_id'],scope_generation=g['generation'],scope_manifest_sha256=g['manifest_sha256'])
     if result=='malformed-scope':tenant['organization_id']=str(uuid.uuid4())
     origin=dict(iss=context.settings.keycloak_issuer.rstrip('/'),sub=g['subject'],azp='controlplane-frontend',sid='local-session',exp=now+300,iat=now,auth_time=now,acr='1',amr=['pwd'])
-    monkeypatch.setattr(context,'try_decode_tenant_session_jwt',lambda t:tenant)
+    monkeypatch.setattr(context.session_store, 'verify', lambda token, *, purposes: tenant)
     monkeypatch.setattr(context,'get_keycloak_jwt_validator',lambda:type('Validator',(),{'validate':AsyncMock(return_value=origin)})())
     monkeypatch.setattr(context,'confidential_introspection_credentials',lambda:('local','secret'))
     monkeypatch.setattr(context,'introspect_access_token',AsyncMock(return_value={'active':True,'sub':g['subject'],'client_id':'controlplane-frontend'}))

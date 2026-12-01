@@ -9,7 +9,6 @@ from api.core import config as api_config
 from api.domain.operator.population import SEEDED_TEST_ADMIN_OPERATOR_CLAIMS
 from api.infrastructure.security.api_key_exchange_jwt import try_decode_api_key_session_jwt
 from api.infrastructure.security.tenant_session_jwt import (
-    mint_tenant_session_jwt,
     try_decode_tenant_session_jwt,
 )
 from auth_service.schemas import AuthMeResponse
@@ -58,55 +57,8 @@ async def test_switch_tenant_mints_jwt_with_tenant_claim(
         assert claims["https://spanopticon.dev/tenant_id"] == str(tenant_uuid)
         assert claims["spanopticon_auth"] == "tenant_session"
         assert "admin" in claims["realm_access"]["roles"]
-        assert claims.get("purpose") is None
+        assert claims["purpose"] == "renter"
         assert try_decode_api_key_session_jwt(token) is None
-    finally:
-        app.dependency_overrides.pop(deps.get_access_token_claims, None)
-
-
-@pytest.mark.asyncio
-async def test_switch_tenant_seeded_admin_jwt_carries_operator_claims(
-    app, http_client, tenant_uuid, monkeypatch
-):
-    """Pan-test admin gets the four operator claims. Not org:own or org:manage."""
-    from auth_service import deps
-
-    monkeypatch.setattr(api_config.settings, "operator_oidc_domain", "")
-    monkeypatch.setattr(api_config.settings, "operator_oidc_group_map", "")
-    monkeypatch.setattr(api_config.settings, "operator_oidc_user_map", "")
-
-    async def fake_claims() -> dict:
-        return {
-            "sub": "admin-sub",
-            "email": "admin@test.hyperme.sh",
-            "azp": "controlplane-frontend",
-            "realm_access": {"roles": ["admin"]},
-            "groups": [],
-            "scope": "openid",
-        }
-
-    async def allow(*_a, **_k):
-        return TenantSwitchGrant(
-            role_name="admin",
-            permissions=("host:manage_tenants", *SEEDED_TEST_ADMIN_OPERATOR_CLAIMS),
-        )
-
-    app.dependency_overrides[deps.get_access_token_claims] = fake_claims
-    try:
-        with patch("auth_service.routes.authorize_tenant_switch", new=allow):
-            r = await http_client.post(
-                "/auth/switch-tenant",
-                headers={"Authorization": "Bearer fake.jwt"},
-                json={"tenant_id": str(tenant_uuid)},
-            )
-        assert r.status_code == 200, r.text
-        claims = try_decode_tenant_session_jwt(r.json()["access_token"])
-        assert claims is not None
-        for claim in SEEDED_TEST_ADMIN_OPERATOR_CLAIMS:
-            assert claim in claims["permissions"]
-        assert "org:own" not in claims["permissions"]
-        assert "org:manage" not in claims["permissions"]
-        assert "host:manage_tenants" in claims["permissions"]
     finally:
         app.dependency_overrides.pop(deps.get_access_token_claims, None)
 
@@ -185,30 +137,6 @@ async def test_switch_tenant_header_mismatch_rejected(app, http_client, tenant_u
 
 
 @pytest.mark.asyncio
-async def test_switch_names_a_seeded_host_that_cannot_be_repaired(app, http_client, tenant_uuid):
-    from auth_service import deps
-
-    async def fake_claims() -> dict:
-        return {"sub": "sub-1", "email": "leaser@test.hyperme.sh", "realm_access": {"roles": []}}
-
-    async def denied(*_args, **_kwargs):
-        return "seeded_host_inactive"
-
-    app.dependency_overrides[deps.get_access_token_claims] = fake_claims
-    try:
-        with patch("auth_service.test_operator_seed.ensure_seeded_host_role", new=denied):
-            response = await http_client.post(
-                "/auth/switch-tenant",
-                headers={"Authorization": "Bearer fake.jwt"},
-                json={"tenant_id": str(tenant_uuid)},
-            )
-        assert response.status_code == 403
-        assert response.json()["error"] == "seeded_host_inactive"
-    finally:
-        app.dependency_overrides.pop(deps.get_access_token_claims, None)
-
-
-@pytest.mark.asyncio
 async def test_switch_tenant_refuses_without_membership(app, http_client, tenant_uuid):
     from auth_service import deps
 
@@ -239,7 +167,9 @@ async def test_switch_tenant_refuses_without_membership(app, http_client, tenant
 
 @pytest.mark.asyncio
 async def test_switched_token_satisfies_get_current_tenant(http_client, tenant_uuid):
-    token = mint_tenant_session_jwt(
+    from auth_service import session_store
+    token, _ = session_store.issue(
+        "renter",
         claims={
             "sub": "sub-1",
             "email": "chris@fyberlabs.com",
@@ -368,7 +298,7 @@ async def test_header_only_still_missing_tenant_context(app, http_client, tenant
         app.dependency_overrides.pop(deps.get_access_token_claims, None)
 
 
-@pytest.mark.parametrize('outcome', ['allow', 'deny', 'outage', 'seed-operator-outage', 'seed-host-outage'])
+@pytest.mark.parametrize('outcome', ['allow', 'deny', 'outage'])
 async def test_switch_uses_owner_decision_without_local_ban_cache(app, http_client, tenant_uuid, monkeypatch, outcome):
     from api.domain.operator.bans import ban_book
     from auth_service import deps, routes
@@ -382,10 +312,6 @@ async def test_switch_uses_owner_decision_without_local_ban_cache(app, http_clie
     if outcome == 'outage':
         authority.side_effect = RuntimeError('unavailable')
     monkeypatch.setattr(routes, 'authorize_tenant_switch', authority)
-    if outcome.startswith('seed-'):
-        from auth_service import test_operator_seed
-        operation = 'provision_test_operator' if outcome == 'seed-operator-outage' else 'ensure_seeded_host_role'
-        monkeypatch.setattr(test_operator_seed, operation, AsyncMock(side_effect=RuntimeError('owner unavailable')))
     try:
         reply = await http_client.post('/auth/switch-tenant', headers={'Authorization':'Bearer fixture'}, json={'tenant_id':str(tenant_uuid)})
         assert reply.status_code == {'allow':200,'deny':403}.get(outcome,503), reply.text

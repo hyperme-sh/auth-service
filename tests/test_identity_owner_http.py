@@ -9,7 +9,7 @@ from auth_service.enrollment import EnrollmentError
 async def test_missing_owner_configuration_never_sends(monkeypatch):
     monkeypatch.delenv('AUTH_IDENTITY_OWNER_URL', raising=False)
     with pytest.raises(RuntimeError, match='configuration'):
-        await identity_owner.call('get-wallet', subject='verified-subject')
+        await identity_owner.call('tenant-switch-current', subject='verified-subject')
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('status', [200, 401, 409, 500])

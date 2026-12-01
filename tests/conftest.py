@@ -28,7 +28,7 @@ def app(event_sink, monkeypatch):
     # use the actual owner router and PostgreSQL instead of this fixture.
     from auth_service import identity_owner
     async def owner(operation, **payload):
-        if operation not in {'seed-operator', 'seed-host', 'provision-operator'}:
+        if operation not in {'provision-operator'}:
             raise AssertionError('Unexpected identity-owner operation: ' + operation)
         return None
     monkeypatch.setattr(identity_owner, 'call', owner)
@@ -81,70 +81,8 @@ def tenant_uuid() -> uuid.UUID:
 
 
 
-@pytest.fixture
-async def base_wallet_verifier(monkeypatch):
-    """Use the real shared verifier with deterministic Base RPC replies."""
-    import json
-    from contextlib import asynccontextmanager
-
-    import httpx
-    from auth_service import wallet_bind
-    from controlplane_identity.wallet import BaseWalletVerifier
-
-    monkeypatch.setenv("AUTH_SIWE_CHAIN_ID", "84532")
-
-    def respond(request):
-        method = json.loads(request.content)["method"]
-        result = {
-            "eth_chainId": "0x14a34",
-            "eth_blockNumber": "0x123",
-            "eth_getCode": "0x",
-        }[method]
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        verifier = BaseWalletVerifier(
-            chain_id=84532, rpc_url="https://base.test", client=client
-        )
-
-        @asynccontextmanager
-        async def factory():
-            yield verifier
-
-        monkeypatch.setattr(wallet_bind, "wallet_verifier", factory)
-        yield verifier
-
-
-
 @pytest.fixture(scope="session")
-def siwe_postgres_url():
+def auth_postgres_url():
     from testcontainers.postgres import PostgresContainer
     with PostgresContainer("postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416", driver="psycopg") as container:
         yield container.get_connection_url().replace('+psycopg', '+asyncpg')
-
-
-@pytest.fixture
-async def nonce_store(siwe_postgres_url, monkeypatch):
-    from sqlalchemy.ext.asyncio import create_async_engine
-    from sqlalchemy import text
-    from pathlib import Path
-    from auth_service.siwe_postgres import PostgresChallengeStore
-    from auth_service import wallet_commands, wallet_bind
-    engine = create_async_engine(siwe_postgres_url)
-    async with engine.begin() as db:
-        for name in ('0002_siwe_challenges.sql', '0004_siwe_nonce_attempts.sql'):
-            ddl = Path(__file__).parent.joinpath('fixtures/siwe', name).read_text()
-            # Wheel tests carry the test fixture DDL below.
-            ddl = '\n'.join(line for line in ddl.splitlines() if not line.lstrip().startswith('--'))
-            for statement in ddl.split(';'):
-                if statement.strip(): await db.execute(text(statement))
-        await db.execute(text('TRUNCATE auth_siwe_challenges,auth_wallet_commands'))
-    # Pure verifier cases use the supported older-owner path. Native owner and
-    # durable-command tests exercise the actual HTTP and delivery contracts.
-    from auth_service import identity_owner
-    from unittest.mock import AsyncMock
-    monkeypatch.setattr(identity_owner, 'supports_wallet_commands', AsyncMock(return_value=False))
-    try:
-        yield PostgresChallengeStore(engine)
-    finally:
-        await engine.dispose()

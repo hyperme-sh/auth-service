@@ -1,4 +1,4 @@
-"""Enrollment job against Postgres: bind, grant, membership row, no device.
+"""Enrollment job against Postgres: grant, membership row, no device.
 
 Does not POST /auth/switch-tenant, checkout, or live pan-test.
 Membership visibility is checked via authorize_tenant_switch in-process.
@@ -13,8 +13,6 @@ import uuid
 from collections import namedtuple
 
 import pytest
-from eth_account import Account
-from eth_account.messages import encode_defunct
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -36,8 +34,6 @@ from user_service.identity_enrollment import (
 from auth_service.schemas import AuthMeResponse
 from auth_service.identity_owner import call as real_identity_owner_call
 from user_service.identity_tenant_switch import authorize_tenant_switch
-from auth_service.wallet_bind import bind_wallet, issue_siwe_nonce
-from user_service.identity_wallet_bind import get_wallet_binding
 from controlplane_db.models import (
     ApiKey,
     Group,
@@ -137,10 +133,6 @@ def host_owner_http(monkeypatch):
     monkeypatch.setattr(enrollment, "host_binding_client", lambda: client)
 
 
-def _sign(message: str, key: str) -> str:
-    return Account.from_key(key).sign_message(encode_defunct(text=message)).signature.hex()
-
-
 def _assert_no_printed_secrets(payload: dict) -> None:
     dumped = json.dumps(payload)
     for needle in (
@@ -152,28 +144,6 @@ def _assert_no_printed_secrets(payload: dict) -> None:
     ):
         assert needle not in dumped
     assert "api_key_prefix" in dumped or payload.get("renter") is None
-
-
-@pytest.mark.asyncio
-async def test_siwe_binds_wallet_onto_identified_user(db_session, base_wallet_verifier, nonce_store):
-    acct = Account.create()
-    person = AuthMeResponse(sub="kc-bind-1", email="bind@example.com")
-    nonce = await issue_siwe_nonce(person, address=acct.address, store=nonce_store)
-    bound = await bind_wallet(
-        db_session,
-        person,
-        message=nonce.message,
-        signature=_sign(nonce.message, acct.key.hex()),
-        store=nonce_store,
-    )
-    assert bound.wallet_address == acct.address
-    assert bound.keycloak_sub == "kc-bind-1"
-    fetched = await get_wallet_binding(db_session, "kc-bind-1")
-    assert fetched is not None
-    assert fetched.wallet_address == acct.address
-    row = (await db_session.execute(select(User))).scalars().all()
-    # Bind is not a second user.
-    assert all(u.email != acct.address for u in row)
 
 
 @pytest.mark.asyncio
@@ -463,8 +433,7 @@ async def test_concurrent_enrollment_creates_one_tenant_role(migrated_sync_url, 
 
 
 @pytest.mark.asyncio
-async def test_enrollment_http_bind_and_grant(migrated_sync_url, seed, monkeypatch, base_wallet_verifier, nonce_store, siwe_postgres_url):
-    monkeypatch.setenv("AUTH_SIWE_DATABASE_URL", siwe_postgres_url)
+async def test_new_user_enrollment_http_without_a_wallet(migrated_sync_url, seed, monkeypatch):
     from api.core import config as api_config
     from asgi_lifespan import LifespanManager
     import httpx
@@ -485,7 +454,6 @@ async def test_enrollment_http_bind_and_grant(migrated_sync_url, seed, monkeypat
         groups=["renter"],
         roles=["renter"],
     )
-    acct = Account.create()
 
     async def _user() -> AuthMeResponse:
         return person
@@ -509,26 +477,6 @@ async def test_enrollment_http_bind_and_grant(migrated_sync_url, seed, monkeypat
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://localhost"
             ) as client:
-                nonce = await client.post(
-                    "/auth/siwe/nonce",
-                    headers={"Authorization": "Bearer test"},
-                    json={"address": acct.address, "chain_id": 84532},
-                )
-                assert nonce.status_code == 200, nonce.text
-                message = nonce.json()["message"]
-                bind = await client.post(
-                    "/auth/siwe/bind",
-                    headers={"Authorization": "Bearer test"},
-                    json={
-                        "message": message,
-                        "signature": _sign(message, acct.key.hex()),
-                    },
-                )
-                assert bind.status_code == 200, bind.text
-                body = bind.json()
-                assert body["wallet_address"] == acct.address
-                assert body["keycloak_sub"] == "kc-http-1"
-                assert "signature" not in body
                 grant = await client.post(
                     "/auth/enrollment/grant",
                     headers={
@@ -1197,27 +1145,3 @@ async def test_scoped_session_uses_actual_owner_http_and_postgres(migrated_sync_
             db.exec_driver_sql(f'DROP SCHEMA "{name}" CASCADE')
             for role in (reader,name):db.exec_driver_sql(f'DROP OWNED BY "{role}"');db.exec_driver_sql(f'DROP ROLE "{role}"')
         root.dispose()
-
-
-async def test_native_owner_durable_binding_and_replay(db_session, migrated_sync_url, nonce_store, base_wallet_verifier, monkeypatch):
-    from auth_service import identity_owner
-    from user_service.wallet_command_schema import DDL
-    # Restore production capability negotiation after the isolated verifier fixture.
-    monkeypatch.setattr(identity_owner, 'supports_wallet_commands', native_supports_wallet_commands)
-    await db_session.execute(text(DDL))
-    assert await identity_owner.supports_wallet_commands()
-    person=AuthMeResponse(sub='durable-'+uuid.uuid4().hex,email='durable@example.test')
-    account=Account.create()
-    challenge=await issue_siwe_nonce(person,address=account.address,store=nonce_store)
-    signed=account.sign_message(encode_defunct(text=challenge.message)).signature.hex()
-    bound=await bind_wallet(db_session,person,store=nonce_store,message=challenge.message,signature=signed)
-    assert bound.wallet_address==account.address
-    from auth_service.siwe import SiweError
-    with pytest.raises(SiweError):
-        await bind_wallet(db_session,person,store=nonce_store,message=challenge.message,signature=signed)
-    assert await db_session.scalar(text('SELECT count(*) FROM user_wallet_commands'))>=1
-    async with nonce_store.engine.connect() as connection:
-        assert await connection.scalar(text('SELECT count(*) FROM auth_wallet_commands'))==0
-
-
-from auth_service.identity_owner import supports_wallet_commands as native_supports_wallet_commands

@@ -10,8 +10,7 @@ import pytest
 import respx
 from controlplane_api.config import settings
 from controlplane_api.exceptions import UnauthorizedException
-from controlplane_identity.security.tenant_session_jwt import mint_tenant_session_jwt
-from auth_service import token_validation
+from auth_service import session_store, token_validation
 
 
 @pytest.fixture
@@ -26,7 +25,9 @@ def authority(monkeypatch):
 @pytest.mark.parametrize('blocked', [False, True])
 @respx.mock
 async def test_signed_tenant_session_checks_retirement_from_async_handler(authority, blocked):
-    token = mint_tenant_session_jwt(claims={'sub': 'opaque:subject', 'email': 'a@example.test'}, tenant_id=uuid.uuid4())
+    token, _ = session_store.issue(
+        'renter', claims={'sub': 'opaque:subject', 'email': 'a@example.test'}, tenant_id=uuid.uuid4(),
+    )
     check = respx.post('https://closure.test/api/v1/internal/account-lifecycle/check').mock(return_value=httpx.Response(200, json={'blocked': blocked}))
     if blocked:
         with pytest.raises(UnauthorizedException):
@@ -53,7 +54,7 @@ async def test_introspection_also_requires_current_retirement_authority(authorit
 async def test_auth_decoder_callback_can_progress_on_caller_event_loop(monkeypatch):
     loop = asyncio.get_running_loop()
     progressed = asyncio.Event()
-    def decode(_):
+    def decode(_, *, purposes):
         import concurrent.futures
         complete = concurrent.futures.Future()
         def callback():
@@ -63,6 +64,6 @@ async def test_auth_decoder_callback_can_progress_on_caller_event_loop(monkeypat
         complete.result(timeout=2)
         return {'sub': 'checked'}
     monkeypatch.setattr(token_validation, 'try_decode_api_key_session_jwt', lambda _: None)
-    monkeypatch.setattr(token_validation, 'try_decode_tenant_session_jwt', decode)
+    monkeypatch.setattr(session_store, 'verify', decode)
     assert (await token_validation.validate_access_token('session'))['sub'] == 'checked'
     assert progressed.is_set()

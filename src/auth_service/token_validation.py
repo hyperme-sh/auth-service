@@ -14,17 +14,16 @@ from controlplane_identity.security.keycloak_jwt import (
 )
 from api.infrastructure.security.api_key_exchange_jwt import try_decode_api_key_session_jwt
 from api.infrastructure.security.keycloak_jwt import get_keycloak_jwt_validator
-from api.infrastructure.security.tenant_session_jwt import try_decode_tenant_session_jwt
+from auth_service import session_store
 
 from auth_service.claims import introspection_to_claims
 from auth_service.keycloak_oidc import introspect_access_token
 
 
 async def validate_access_token(access_token: str) -> dict[str, Any]:
-    from auth_service.nightly_runtime import verify_claims
     try:
         from auth_service.transfer_permission import validate
-        return await validate(await verify_claims(await _validate_access_token(access_token)))
+        return await validate(await _validate_access_token(access_token))
     except Exception as exc:
         raise UnauthorizedException('Invalid or expired access token') from exc
 
@@ -33,7 +32,7 @@ async def _validate_access_token(access_token: str) -> dict[str, Any]:
     ex = await asyncio.to_thread(try_decode_api_key_session_jwt, access_token)
     if ex is not None:
         return ex
-    switched = await asyncio.to_thread(try_decode_tenant_session_jwt, access_token)
+    switched = await asyncio.to_thread(session_store.verify, access_token, purposes=session_store.BROWSER_PURPOSES)
     if switched is not None:
         return switched
 

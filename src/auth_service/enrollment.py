@@ -1,4 +1,4 @@
-"""Enrollment role-grant job after Keycloak identify + SIWE bind.
+"""Enrollment role-grant job after verified Keycloak sign-in.
 
 May add renter or host for the identified person, then INSERT the
 marketplace users row and those groups. Org admin is not added unless
@@ -13,12 +13,9 @@ or add a payment role.
 
 from __future__ import annotations
 
-import hashlib
-import secrets
 import uuid
 from dataclasses import dataclass
 
-import bcrypt
 
 from api.common.portal_controls import GROUP_HOST, GROUP_RENTER, collect_groups, is_org_admin
 from api.infrastructure.persistence.tenant_membership import MARKETPLACE_TENANT_ID
@@ -84,7 +81,6 @@ class OrgAdminGrant:
 class EnrollmentGrantResult:
     granted: tuple[str, ...]
     refused: tuple[str, ...]
-    wallet_address: str | None
     renter: RenterGrant | None = None
     host: HostGrant | None = None
     org_admin: OrgAdminGrant | None = None
@@ -95,7 +91,6 @@ class EnrollmentGrantResult:
         body: dict = {
             "granted": list(self.granted),
             "refused": list(self.refused),
-            "wallet_address": self.wallet_address,
             "device_enrolled": False,
             "renter": None,
             "host": None,

@@ -27,6 +27,9 @@ with zipfile.ZipFile(wheel) as archive:
     notice_name, = (name for name in names if name.endswith('.dist-info/licenses/NOTICE'))
     assert archive.read(notice_name) == (root / 'NOTICE').read_bytes(), 'Notice text differs'
     runtime = {name for name in names if '.dist-info/' not in name}
+    forbidden = {'startup_github_member', 'test_operator_seed', 'smoke_oidc'}
+    assert not any(Path(name).stem in forbidden or Path(name).stem.startswith('nightly_')
+                   for name in runtime), 'Shipped Auth includes test admission or fixture code'
     assert len(names) == len(set(names)) and runtime == set(expected), 'Wheel inventory differs'
     for name, data in expected.items():
         assert archive.read(name) == data, f'Wheel bytes differ: {name}'

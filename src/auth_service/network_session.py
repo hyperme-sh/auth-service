@@ -1,18 +1,16 @@
 """Generation-bound network sessions from current User-owned authority only."""
-import os
 import uuid
 from typing import Literal
 
 import httpx
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from auth_service.deps import CurrentAuthUser, get_access_token_claims
 from auth_service.scoped_session import ScopeUnavailable
-from controlplane_api.config import settings
-from api.infrastructure.security.tenant_session_jwt import mint_tenant_session_jwt, is_smoke_session
+from api.infrastructure.security.tenant_session_jwt import is_smoke_session
+from auth_service import session_store
 
 router = APIRouter()
 
@@ -75,14 +73,19 @@ async def network_session(body: NetworkRequest,request: Request,user: CurrentAut
     try:grant=await current_network(user.sub,body.tenant_id)
     except ScopeUnavailable as exc:raise HTTPException(503,'Network authority unavailable',headers=headers) from exc
     if grant is None:raise HTTPException(403,'Current network administration required',headers=headers)
-    base=mint_tenant_session_jwt(claims={**claims,'azp':client,'permissions':grant.permissions,'realm_access':{'roles':[]},'groups':[]},tenant_id=body.tenant_id,extra_roles=['network:admin'])
-    payload=jwt.decode(base,settings.usable_api_key_exchange_secret(),algorithms=['HS256'],issuer='https://spanopticon.internal/tenant-session')
-    payload.update(scope_version=1,scope_kind='network',organization_id=None,network_id=grant.network_id,
-                   scope_generation=grant.generation,scope_manifest_sha256=grant.manifest_sha256)
-    token=jwt.encode(payload,settings.usable_api_key_exchange_secret(),algorithm='HS256')
+    token, expires_in = session_store.issue(
+        "network",
+        claims={**claims, "azp": client, "permissions": grant.permissions,
+                "realm_access": {"roles": []}, "groups": []},
+        tenant_id=body.tenant_id,
+        extra_roles=["network:admin"],
+        scope_claims={"scope_version": 1, "scope_kind": "network", "organization_id": None,
+                      "network_id": grant.network_id, "scope_generation": grant.generation,
+                      "scope_manifest_sha256": grant.manifest_sha256},
+    )
     from auth_service import outbox
     from controlplane_api.event_types import AUTH_TOKEN_ISSUED_V1
     await outbox.publish_auth_event(token=token,tenant_id=body.tenant_id,event_type=AUTH_TOKEN_ISSUED_V1,payload={
         'subject':user.sub,'grant_type':'network_scope','client_id':client,'network_id':grant.network_id,
         'scope_generation':grant.generation,'scope_manifest_sha256':grant.manifest_sha256})
-    return JSONResponse({'access_token':token,'expires_in':payload['exp']-payload['iat'],'token_type':'Bearer'},headers=headers)
+    return JSONResponse({'access_token':token,'expires_in':expires_in,'token_type':'Bearer'},headers=headers)

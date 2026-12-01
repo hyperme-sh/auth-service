@@ -7,27 +7,22 @@ import httpx
 from ._startup_contract import load, fingerprint, verify_claims, validate
 
 
+def enabled():
+    # The private startup mapping belongs to the Entra owner. Ignore the
+    # deployed TEST fixture toggle so normal TEST sign-up can proceed.
+    from controlplane_api.config import settings
+    return (os.environ.get('STARTUP_IDENTITY_ENABLED') == '1'
+            and settings.keycloak_issuer.rstrip('/') != 'https://auth.test.hyperme.sh/realms/controlplane')
+
+
 def configuration():
-    if os.environ.get('STARTUP_IDENTITY_ENABLED') != '1':
+    if not enabled():
         raise ValueError('Startup identity is not enabled')
-    return load(Path(os.environ.get('STARTUP_IDENTITY_CONFIG_FILE','')))
+    return load(Path(os.environ.get('STARTUP_IDENTITY_CONFIG_FILE', '')))
 
 
-def requires_scoped_session(tenant, claims):
-    if os.environ.get('AUTH_SCOPE_GENERATION'):
-        return True
-    if os.environ.get('STARTUP_IDENTITY_ENABLED') != '1':
-        return False
-    try:
-        config = configuration()
-    except (OSError, ValueError):
-        return True
-    binding = config['binding']
-    if binding['version'] != 2:
-        return True
-    return (str(tenant) == config['owner']['tenant_id']
-            or claims.get('sub') == binding['oidc']['broker_subject']
-            or claims.get('login_provider') == binding['oidc']['broker'])
+def requires_scoped_session():
+    return bool(os.environ.get('AUTH_SCOPE_GENERATION')) or enabled()
 
 
 async def owner(operation, config, **payload):
@@ -62,9 +57,6 @@ def checked_person(config, person):
         if any(o['tenant_id'] != config['owner']['tenant_id'] for o in organizations): raise ValueError()
         subject = person.get('broker_subject')
         if subject is not None and (not isinstance(subject,str) or not subject.strip() or len(subject)>255): raise ValueError()
-        oidc = config['binding'].get('oidc')
-        if oidc is not None and (subject or person['person_id']) != oidc['broker_subject']:
-            raise ValueError()
     except (ValueError,KeyError,TypeError):
         raise ValueError('User identity or organization mapping conflicts') from None
     return person
@@ -83,25 +75,12 @@ async def reconcile(config):
 async def resolve(config, claims):
     # This function accepts claims only from the existing signature-verifying
     # dependency. Check the immutable tuple before contacting the owner.
-    from controlplane_identity.nightly import current_binding, require, require_original_run
-    require_original_run(claims)
-    binding = current_binding()
-    if binding is not None:
-        scope = binding['scope']
-        require(scope['suite'] == 'flags-s3rch-browser'
-                and config['owner']['tenant_id'] == scope['tenant']
-                and config['owner']['broker']['issuer'] == scope['issuer']
-                and config['owner']['broker']['audience'] in scope['clients']
-                and config['binding']['sea_public_key'] in scope['identities']['sea'])
     verify_claims(config,claims)
     person = checked_person(config,await owner('status',config))
     if not person.get('broker_subject'): raise ValueError('Startup broker binding is incomplete')
     verify_claims(config,claims,expected_subject=person['broker_subject'])
     binding = config['binding']
-    if 'oidc' in binding:
-        provider_identity = {'oidc': {'provider': binding['oidc']['broker'], 'subject': person['broker_subject']}}
-    else:
-        provider_identity = {'entra': {key: binding['entra'][key] for key in ('tenant_id', 'object_id')}}
+    provider_identity = {'entra': {key: binding['entra'][key] for key in ('tenant_id', 'object_id')}}
     return {**person, **provider_identity, 'status':'resolved', 'permissions':[],
             'sea_public_key':binding['sea_public_key'], 'binding_sha256':config['binding_sha256']}
 

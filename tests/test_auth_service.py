@@ -313,3 +313,59 @@ async def test_contact_approval_cannot_recover_login_or_tenant_session(http_clie
         assert switched.status_code == 401 and "access_token" not in switched.json()
     assert issuer.call_count == 2
     assert not any(event["event_type"] == AUTH_TOKEN_ISSUED_V1 for event in event_sink)
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_new_keycloak_user_gets_an_ordinary_session(app, http_client, event_sink, monkeypatch):
+    from unittest.mock import AsyncMock
+    from auth_service import routes
+    from auth_service.enrollment import EnrollmentGrantResult
+    from auth_service.session_store import verify
+    from auth_service.tenant_switch import TenantSwitchGrant
+    from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
+
+    subject = "new-keycloak-account"
+    access = _sample_access_jwt(sub=subject)
+    login = await http_client.post("/auth/login", json={})
+    assert login.status_code == 200
+    respx.post("http://keycloak.test/realms/demo/protocol/openid-connect/token").mock(
+        return_value=Response(200, json={"access_token": access, "refresh_token": "refresh-fixture"}),
+    )
+    callback = await http_client.get("/auth/callback", params={
+        "code": "new-account-code", "state": login.json()["state"],
+    })
+    assert callback.status_code == 200
+    assert callback.json()["access_token"] == access
+    assert {item["tenant_id"] for item in event_sink} == {None}
+    assert "nightly_run" not in jwt.decode(access, options={"verify_signature": False})
+
+    # The issuer and membership authority are boundary fixtures. The same
+    # HTTP routes, token minting and tenant-session verification run as usual.
+    async def issuer_identity(token):
+        assert token == access
+        return {"sub": subject, "email": "new@example.invalid", "azp": "controlplane-frontend"}
+
+    class Issuer:
+        validate = staticmethod(issuer_identity)
+
+    monkeypatch.setattr("auth_service.token_validation.get_keycloak_jwt_validator", Issuer)
+    monkeypatch.setattr(routes, "grant_held_roles", AsyncMock(return_value=EnrollmentGrantResult(("renter",), ())))
+    monkeypatch.setattr(routes, "authorize_tenant_switch", AsyncMock(
+        return_value=TenantSwitchGrant(role_name="user", groups=("renter",)),
+    ))
+    app.dependency_overrides[routes.get_db_session] = lambda: None
+    headers = {"Authorization": f"Bearer {access}"}
+    enrollment = await http_client.post("/auth/enrollment/grant", headers=headers, json={
+        "tenant_id": str(MARKETPLACE_TENANT_ID), "held_roles": ["renter"],
+    })
+    assert enrollment.status_code == 200
+    session = await http_client.post("/auth/switch-tenant", headers=headers, json={
+        "tenant_id": str(MARKETPLACE_TENANT_ID),
+    })
+    assert session.status_code == 200
+    claims = verify(session.json()["access_token"], purposes=("renter",))
+    assert claims is not None
+    assert claims["sub"] == subject
+    assert claims["tenant_id"] == str(MARKETPLACE_TENANT_ID)
+    assert "nightly_run" not in claims

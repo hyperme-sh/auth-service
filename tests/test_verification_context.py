@@ -12,7 +12,7 @@ async def test_context_requires_both_tokens_and_live_membership(monkeypatch):
     tenant_claims={'tenant_id':tenant,'sub':'subject','spanopticon_auth':'tenant_session','azp':'controlplane-frontend'}
     origin={'iss':session.settings.keycloak_issuer.rstrip('/'),'sub':'subject','azp':'controlplane-frontend','sid':'sid','exp':now+300,'iat':now,'auth_time':now,
             'email':'owner@example.test','email_verified':True,'identity_provider':'google'}
-    monkeypatch.setattr(session,'try_decode_tenant_session_jwt',lambda token:tenant_claims)
+    monkeypatch.setattr(session.session_store, 'verify', lambda token, *, purposes: tenant_claims)
     monkeypatch.setattr(session,'get_keycloak_jwt_validator',lambda:type('Validator',(),{'validate':AsyncMock(return_value=origin)})())
     monkeypatch.setattr(session,'confidential_introspection_credentials',lambda:('service','secret'))
     monkeypatch.setattr(session,'introspect_access_token',AsyncMock(return_value={'active':True,'sub':'subject','client_id':'controlplane-frontend'}))

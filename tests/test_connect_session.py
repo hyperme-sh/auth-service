@@ -131,7 +131,7 @@ async def test_endpoint_rechecks_exact_member_and_active_issuer(http_client):
     validator = type("Validator", (), {"validate": AsyncMock(return_value=origin)})()
     with (
         patch(
-            "auth_service.connect_session.try_decode_tenant_session_jwt",
+            "auth_service.connect_session.session_store.verify",
             return_value=tenant,
         ),
         patch(
@@ -200,7 +200,7 @@ async def test_introspection_outages_are_distinct_from_explicit_denial(
     )
     with (
         patch(
-            "auth_service.connect_session.try_decode_tenant_session_jwt",
+            "auth_service.connect_session.session_store.verify",
             return_value=tenant,
         ),
         patch(
@@ -298,7 +298,7 @@ async def test_only_verified_membership_revocation_has_durable_revocation_code(
     validator = type("Validator", (), {"validate": AsyncMock(return_value=origin)})()
     with (
         patch(
-            "auth_service.connect_session.try_decode_tenant_session_jwt",
+            "auth_service.connect_session.session_store.verify",
             return_value=tenant,
         ),
         patch(
@@ -391,7 +391,7 @@ async def test_inactive_issuer_has_distinct_code(http_client):
     origin.update(exp=stamp + 300, iat=stamp, auth_time=stamp - 30)
     validator = type('Validator', (), {'validate': AsyncMock(return_value=origin)})()
     with (
-        patch('auth_service.connect_session.try_decode_tenant_session_jwt', return_value=tenant),
+        patch('auth_service.connect_session.session_store.verify', return_value=tenant),
         patch('auth_service.connect_session.get_keycloak_jwt_validator', return_value=validator),
         patch('auth_service.connect_session.introspect_access_token', AsyncMock(return_value={'active': False})),
         patch('auth_service.connect_session.current_member', AsyncMock()) as member,

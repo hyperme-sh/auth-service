@@ -75,6 +75,6 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError): await identity.resolve(self.config,self.claims)
             self.assertEqual(owner.await_count,1)
 
-    def test_exact_additive_contract_copy(self):
+    def test_auth_contract_derivative_digest(self):
         source=json.loads((ROOT/'src/auth_service/startup_contract_source.json').read_text())
-        self.assertEqual(source['sha256'],hashlib.sha256((ROOT/'src/auth_service/_startup_contract.py').read_bytes()).hexdigest())
+        self.assertEqual(source['local_sha256'],hashlib.sha256((ROOT/'src/auth_service/_startup_contract.py').read_bytes()).hexdigest())

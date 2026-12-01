@@ -32,5 +32,4 @@ their existing validation path.
 Consumers of Auth's native token validator, including ACL, need the same
 protected grant configuration and organization-authority configuration. Deploy
 updated Auth and ACL consumer packages before enabling grants. Missing consumer
-configuration fails closed. Original nightly verification runs before capability
-checks; no reader registration or runtime configuration is added here.
+configuration fails closed. The run-only media grant is retired.

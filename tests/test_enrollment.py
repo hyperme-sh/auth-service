@@ -1,16 +1,14 @@
-"""Enrollment locks: SIWE bind, held-role grant, #90/#89 untouched."""
+"""Enrollment role-grant contracts."""
 
 from __future__ import annotations
 
 import json
 import uuid
-from pathlib import Path
 
 import pytest
 from api.common.portal_controls import evaluate_portal_controls
 from api.infrastructure.persistence.tenant_membership import MARKETPLACE_TENANT_ID
 from api.infrastructure.security.tenant_session_jwt import (
-    mint_tenant_session_jwt,
     try_decode_tenant_session_jwt,
 )
 from auth_service.enrollment import (
@@ -28,19 +26,6 @@ from auth_service.enrollment import (
     held_roles_from_identity,
 )
 from auth_service.schemas import AuthMeResponse
-from auth_service.siwe import (
-    SIWE_STATEMENT,
-    SiweError,
-    build_siwe_message,
-    parse_siwe_message,
-    recover_siwe_address,
-    verify_siwe_bind,
-)
-from auth_service.wallet_bind import issue_siwe_nonce
-from eth_account import Account
-from eth_account.messages import encode_defunct
-
-
 _SECRET_KEYS = (
     "signature",
     "secret",
@@ -52,79 +37,6 @@ _SECRET_KEYS = (
     "refresh_token",
     "enroll_token",
 )
-
-
-def _sign(message: str, key: str) -> str:
-    return (
-        Account.from_key(key).sign_message(encode_defunct(text=message)).signature.hex()
-    )
-
-
-@pytest.mark.asyncio
-async def test_siwe_recovers_signer_onto_identified_person(
-    base_wallet_verifier, nonce_store
-):
-    acct = Account.create()
-    nonce = await issue_siwe_nonce(
-        AuthMeResponse(sub="kc-identified", email="person@example.com"),
-        store=nonce_store,
-        address=acct.address,
-    )
-    sig = _sign(nonce.message, acct.key.hex())
-    parsed = await verify_siwe_bind(
-        message=nonce.message,
-        signature=sig,
-        expected_nonce=nonce.nonce,
-        verifier=base_wallet_verifier,
-        expected_chain_id=84532,
-    )
-    assert parsed.address == acct.address
-    assert "Bind this wallet" in parsed.statement or parsed.statement
-    # Not a second login: message says so and Keycloak subject stays the person.
-    assert "not a login" in nonce.statement.lower()
-
-
-@pytest.mark.asyncio
-async def test_siwe_rejects_wrong_signature_and_does_not_treat_wallet_as_user(
-    base_wallet_verifier,
-    nonce_store,
-):
-    acct = Account.create()
-    other = Account.create()
-    nonce = await issue_siwe_nonce(
-        AuthMeResponse(sub="kc-identified", email="person@example.com"),
-        store=nonce_store,
-        address=acct.address,
-    )
-    bad = _sign(nonce.message, other.key.hex())
-    try:
-        await verify_siwe_bind(
-            message=nonce.message,
-            signature=bad,
-            expected_nonce=nonce.nonce,
-            verifier=base_wallet_verifier,
-            expected_chain_id=84532,
-        )
-        raise AssertionError("wrong signer must not bind")
-    except SiweError:
-        pass
-    parsed = parse_siwe_message(nonce.message)
-    assert parsed.address == acct.address
-    assert recover_siwe_address(
-        nonce.message, _sign(nonce.message, acct.key.hex())
-    ) == (acct.address)
-
-
-def test_siwe_build_parse_roundtrip():
-    message = build_siwe_message(
-        address="0x0000000000000000000000000000000000000001",
-        nonce="n1",
-        issued_at="2026-09-18T00:00:00Z",
-    )
-    parsed = parse_siwe_message(message)
-    assert parsed.nonce == "n1"
-    assert parsed.version == "1"
-    assert parsed.chain_id == 84532
 
 
 def test_raw_oidc_renter_has_no_tenant_claim_and_cannot_self_invite():
@@ -239,7 +151,6 @@ def test_org_admin_posture_is_not_network_admin_seed():
     result = EnrollmentGrantResult(
         granted=(HELD_ORG_ADMIN,),
         refused=(),
-        wallet_address="0x0000000000000000000000000000000000000001",
         org_admin=OrgAdminGrant(
             portal_role="admin",
             email=person.email or "",
@@ -258,7 +169,6 @@ def test_host_public_grant_does_not_enroll_a_device():
     result = EnrollmentGrantResult(
         granted=(HELD_HOST,),
         refused=(),
-        wallet_address=None,
         host=HostGrant(
             organization_id=uuid.uuid4(),
             group="host",
@@ -277,7 +187,6 @@ def test_public_grant_never_includes_secrets_or_tokens():
     result = EnrollmentGrantResult(
         granted=(HELD_RENTER,),
         refused=(),
-        wallet_address="0x0000000000000000000000000000000000000001",
         renter=RenterGrant(
             tenant_membership=True,
             group="renter",
@@ -310,10 +219,11 @@ async def test_checkout_contract_raw_oidc_403s_tenant_session_does_not(
     Tenant-session JWT already satisfies it. Raw Keycloak OIDC does not.
     This test does not POST checkout or call live pan-test.
     """
-    from auth_service import deps
+    from auth_service import deps, session_store
 
     tenant_id = MARKETPLACE_TENANT_ID
-    session = mint_tenant_session_jwt(
+    session, _ = session_store.issue(
+        "renter",
         claims={
             "sub": "kc-renter",
             "email": "enroll-renter@example.com",
@@ -329,7 +239,7 @@ async def test_checkout_contract_raw_oidc_403s_tenant_session_does_not(
     assert decoded["spanopticon_auth"] == "tenant_session"
     assert decoded["tenant_id"] == str(tenant_id)
     assert decoded["https://spanopticon.dev/tenant_id"] == str(tenant_id)
-    assert decoded.get("purpose") is None
+    assert decoded["purpose"] == "renter"
 
     switched = await http_client.get(
         "/auth/tenant",
@@ -360,8 +270,3 @@ async def test_checkout_contract_raw_oidc_403s_tenant_session_does_not(
         assert "tenant context" in raw.json()["error"].lower()
     finally:
         app.dependency_overrides.pop(deps.get_access_token_claims, None)
-
-
-def test_siwe_is_eip4361_bind_not_a_second_idp():
-    assert "not a login" in SIWE_STATEMENT.lower()
-    assert MARKETPLACE_TENANT_ID == uuid.UUID("8f8e8d8c-7b6a-4a59-8c3d-2e1f0a9b8c7d")

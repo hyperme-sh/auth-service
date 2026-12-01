@@ -18,14 +18,13 @@ import jwt
 from api.infrastructure.security.keycloak_jwt import get_keycloak_jwt_validator
 from api.infrastructure.security.tenant_session_jwt import (
     is_smoke_session,
-    try_decode_tenant_session_jwt,
 )
 from controlplane_api.config import settings
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from auth_service.keycloak_oidc import introspect_access_token
-from auth_service.nightly_runtime import verify_claims
+from auth_service import session_store
 from auth_service.session_membership import authorize_session_member, MemberAuthorityUnavailable
 
 router = APIRouter()
@@ -167,7 +166,7 @@ async def connect_session_end_context(request: Request):
     headers = {"Cache-Control": "no-store", "Pragma": "no-cache"}
     try:
         original = credential(request.headers.get("x-auth-session-token"))
-        origin = await verify_claims(await get_keycloak_jwt_validator().validate(original))
+        origin = await get_keycloak_jwt_validator().validate(original)
         client_id, client_secret = confidential_introspection_credentials()
         async with httpx.AsyncClient(
             timeout=5, trust_env=False, follow_redirects=False
@@ -227,15 +226,16 @@ async def session_context(request: Request, *, verification=False):
         authorization = request.headers.get("authorization", "")
         if not authorization.startswith("Bearer "):
             raise SessionDenied()
-        tenant = await asyncio.to_thread(try_decode_tenant_session_jwt, credential(authorization[7:]))
+        tenant = await asyncio.to_thread(
+            session_store.verify, credential(authorization[7:]), purposes=session_store.BROWSER_PURPOSES,
+        )
         if not tenant:
             raise SessionDenied()
-        await verify_claims(tenant)
         tid = uuid.UUID(tenant["tenant_id"])
         if uuid.UUID(request.headers.get("x-tenant-id", "")) != tid:
             raise SessionDenied()
         original = credential(request.headers.get("x-auth-session-token"))
-        origin = await verify_claims(await get_keycloak_jwt_validator().validate(original))
+        origin = await get_keycloak_jwt_validator().validate(original)
         client_id, client_secret = confidential_introspection_credentials()
         async with httpx.AsyncClient(
             timeout=5, trust_env=False, follow_redirects=False
@@ -279,7 +279,7 @@ async def session_context(request: Request, *, verification=False):
         else:
             from auth_service.startup_identity import requires_scoped_session
 
-            if requires_scoped_session(tid, origin):
+            if requires_scoped_session():
                 raise SessionDenied()
             facts['member_id'] = await current_member(tid, facts['subject'])
         if verification:

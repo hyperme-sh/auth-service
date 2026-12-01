@@ -70,9 +70,9 @@ async def test_retry_with_changed_event_payload_refuses(monkeypatch):
         await outbox.publish_auth_event(token='same-token',tenant_id=TENANT,event_type=AUTH_TOKEN_ISSUED_V1,payload=dict(PAYLOAD,subject='other'))
 
 
-def test_all_eight_producers_use_transactional_owner_helper():
+def test_all_seven_producers_use_transactional_owner_helper():
     root=Path(__file__).resolve().parents[1]/'src/auth_service'
-    expected={'routes.py':6,'network_session.py':1,'scoped_session.py':1}
+    expected={'routes.py':5,'network_session.py':1,'scoped_session.py':1}
     for name,count in expected.items():
         tree=ast.parse((root/name).read_text())
         calls=[n for n in ast.walk(tree) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and n.func.attr=='publish_auth_event']
@@ -108,3 +108,17 @@ async def test_request_commits_success_and_rolls_back_error_responses(monkeypatc
     assert result.status_code==status
     assert session.commit.await_count==(status<400)
     assert session.rollback.await_count==(status>=400)
+
+
+async def test_unscoped_issuer_login_records_only_a_private_digest(monkeypatch):
+    session = Session()
+    monkeypatch.setattr(outbox, "get_db_session", lambda: session)
+    for _ in range(2):
+        assert await outbox.publish_auth_event(
+            token="issuer-token", tenant_id=None, event_type=AUTH_TOKEN_ISSUED_V1, payload=PAYLOAD,
+        ) is None
+    assert not session.events
+    issuance, = session.issues.values()
+    assert issuance["tenant"] == uuid.UUID(int=0)
+    assert len(issuance["digest"]) == 64
+    assert "issuer-token" not in str(session.calls)
