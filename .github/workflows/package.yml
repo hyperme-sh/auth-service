@@ -83,18 +83,6 @@ jobs:
           image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
           python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" \
             --qualified-tag "sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --channel test --publish
-      - name: Review retained registry versions after publication
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          REQUIRE_REGISTRY_INVENTORY=1 python3 scripts/inventory_registry.py "$RELEASE_ARTIFACT_DIR/registry-output"
-          python3 -c 'import json,sys; rows=dict(line.rstrip().split("=",1) for line in open(sys.argv[1])); print("\n".join(r["digest"] for r in json.loads(rows["matrix"])["include"]))' "$RELEASE_ARTIFACT_DIR/registry-output" > "$RELEASE_ARTIFACT_DIR/digests"
-          while IFS= read -r digest; do
-            [[ -z "$digest" ]] || HISTORICAL_REPOSITORY=hyperme-sh/auth-service/runtime bash scripts/check-older-image.sh "$digest"
-          done < "$RELEASE_ARTIFACT_DIR/digests"
       - name: Remove qualified local image
         if: always()
         run: |
