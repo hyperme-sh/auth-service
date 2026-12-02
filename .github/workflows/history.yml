@@ -14,6 +14,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check that historical image review stays retired
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e .github/workflows/historical-images.yml
+          test ! -e scripts/inventory_registry.py
+          test ! -e scripts/review_image.py
+          test ! -e scripts/check-older-image.sh
+          test ! -e scripts/scan-image-secrets.sh
       - name: Scan reachable objects without executing old code
         shell: bash
         run: |
