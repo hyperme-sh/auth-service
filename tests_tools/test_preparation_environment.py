@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from types import SimpleNamespace
 import pytest
 
@@ -15,6 +17,15 @@ def root(tmp_path):
 
 def test_real_public_metadata_is_fresh(root):
     assert check.verify_lock_metadata(root)
+
+
+def test_environment_cli_rejects_a_caller_selected_checkout(root):
+    result = subprocess.run(
+        [sys.executable, str(ROOT / 'scripts/verify_preparation_environment.py'), str(root)],
+        cwd=root, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert 'Usage:' in result.stderr
 
 @pytest.mark.parametrize('scope', ['runtime', 'dev'])
 def test_stale_public_requirement_rejected(root, scope):
