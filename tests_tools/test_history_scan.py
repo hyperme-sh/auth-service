@@ -1,6 +1,9 @@
 import hashlib
 import importlib.util
+import json
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -26,3 +29,15 @@ def test_review_does_not_hide_new_content(tmp_path, change):
         with pytest.raises(ValueError): scan.classify([row], root, review)
     else:
         assert bool(scan.classify([row], root, review)) == (change != 'none')
+
+
+@pytest.mark.parametrize('script', ['classify_history_scan.py', 'classify_base_fingerprint.py'])
+def test_scan_classifiers_read_findings_from_standard_input(tmp_path, script):
+    path = Path(__file__).resolve().parents[1] / 'scripts' / script
+    command = [sys.executable, str(path)]
+    result = subprocess.run(command, cwd=tmp_path, input='[]', capture_output=True, text=True, check=True)
+    assert not json.loads(result.stdout)['unexpected']
+
+    result = subprocess.run([*command, 'findings.json'], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert 'Usage:' in result.stderr

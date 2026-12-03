@@ -19,8 +19,11 @@ def classify(rows, root, reviewed):
 
 
 if __name__ == '__main__':
-    rows = json.loads(Path(sys.argv[1]).read_text())
-    reviewed = json.loads(Path('.github/workflows/history-scan-review.json').read_text())
-    failures = classify(rows, Path(sys.argv[2]), reviewed)
+    if len(sys.argv) != 1:
+        raise SystemExit('Usage: classify_history_scan.py < findings.json (run from the exported objects directory)')
+    checkout = Path(__file__).resolve().parents[1]
+    review_file = checkout / '.github/workflows/history-scan-review.json'
+    rows = json.load(sys.stdin)
+    failures = classify(rows, Path.cwd(), json.loads(review_file.read_text()))
     print(json.dumps({'reviewed_non_secret_matches': len(rows) - len(failures), 'unexpected': failures}))
     raise SystemExit(bool(failures))

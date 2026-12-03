@@ -35,7 +35,7 @@ sync_environment() {
   if (( ${#fixture_wheels[@]} )); then
     uv pip install --no-config --python "${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}/bin/python" --no-deps --reinstall "${fixture_wheels[@]}"
   fi
-  "${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}/bin/python" scripts/verify_preparation_environment.py "$PWD"
+  "${UV_PROJECT_ENVIRONMENT:-$PWD/.venv}/bin/python" scripts/verify_preparation_environment.py
 }
 sync_environment
 identity_paths=$(python3 scripts/verify_identity_owner_fixture.py)

@@ -69,5 +69,8 @@ def verify_installed(requirements):
 
 
 if __name__ == '__main__':
-    verify_installed(verify_lock_metadata(sys.argv[1]))
+    if len(sys.argv) != 1:
+        raise SystemExit('Usage: verify_preparation_environment.py')
+    checkout = Path(__file__).resolve().parents[1]
+    verify_installed(verify_lock_metadata(checkout))
     print('Public lock metadata and active installed requirements verified')

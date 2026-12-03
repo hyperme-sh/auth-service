@@ -17,7 +17,11 @@ tar -xzf "$scratch/$archive" -C "$scratch/tool" gitleaks
 status=0
 "$scratch/tool/gitleaks" dir "$scratch/layers" --no-banner --max-archive-depth 3 --ignore-gitleaks-allow --report-format json --report-path "$scratch/findings.json" >"$scratch/scanner.log" 2>&1 || status=$?
 if [[ "$status" == 1 ]]; then
-  python3 scripts/classify_base_fingerprint.py "$scratch/findings.json" "$scratch/layers"
+  classifier="$PWD/scripts/classify_base_fingerprint.py"
+  (
+    cd "$scratch/layers"
+    python3 "$classifier" < "$scratch/findings.json"
+  )
 elif [[ "$status" != 0 ]]; then
   exit "$status"
 fi
