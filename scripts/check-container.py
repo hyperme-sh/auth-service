@@ -20,6 +20,15 @@ import jwt
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = 'postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416'
 KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak@sha256:8d44614c74798322c4e07fbe0ecb15cfbb5879d69b484628555f58ade06f0d8c'
+OWNER_FIXTURE_STATE = '/run/auth-owner-fixture'
+
+
+def set_owner_fixture_mode(owner, mode):
+    result = owner.exec_run(
+        ['python', '-c', "from pathlib import Path; import sys; Path('mode').write_text(sys.argv[1])", mode],
+        workdir=OWNER_FIXTURE_STATE,
+    )
+    assert result.exit_code == 0, 'Could not set the owner fixture response mode'
 
 
 def wait(check, *, timeout=180):
@@ -97,13 +106,15 @@ def main():
         subprocess.run(['bash', 'scripts/audit-container.sh', image], cwd=ROOT, check=True)
         network = client.networks.create('auth-qualification-' + identity)
 
-        def start(selected_image, *, name, environment=None, command=None, port=None):
+        def start(selected_image, *, name, environment=None, command=None, port=None,
+                  working_dir=None, tmpfs=None):
             try:
                 client.images.get(selected_image)
             except docker.errors.ImageNotFound:
                 client.images.pull(selected_image)
             container = client.containers.run(selected_image, name=name,
                 environment=environment, command=command, network=network.name,
+                working_dir=working_dir, tmpfs=tmpfs,
                 ports={str(port) + '/tcp': ('127.0.0.1', None)} if port else {}, detach=True)
             containers.append(container)
             return container
@@ -204,6 +215,8 @@ def main():
             owner = start(image, name=owner_name,
                 environment={'HOST_SETUP_FIXTURE_SUBJECT':subject, 'HOST_SETUP_FIXTURE_TENANT':target_tenant,
                     'HOST_SETUP_FIXTURE_MEMBER':owner_member, 'HOST_SETUP_FIXTURE_TOKEN':owner_token},
+                working_dir=OWNER_FIXTURE_STATE,
+                tmpfs={OWNER_FIXTURE_STATE: 'uid=65532,gid=65532,mode=0700'},
                 command=['python','-c',(ROOT/'scripts/host-owner-fixture.py').read_text()])
             wait(lambda: owner.exec_run(['python','-c',"import socket; s=socket.create_connection(('127.0.0.1',8001),timeout=1); s.close()"]).exit_code==0)
             env.update(AUTH_IDENTITY_OWNER_URL='http://' + owner_name + ':8001', AUTH_IDENTITY_OWNER_TOKEN=owner_token)
@@ -279,10 +292,10 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
                 assert not {'permissions','realm_access','groups','spanopticon_auth'} & setup.keys()
                 checks.append(mode + ': fresh auth-only schema mints only a purpose-bound setup token after owner HTTP grant')
                 for owner_mode, expected in (('deny',403),('invalid',503)):
-                    assert owner.exec_run(['python','-c',f"from pathlib import Path; Path('/tmp/owner-mode').write_text('{owner_mode}')"]).exit_code==0
+                    set_owner_fixture_mode(owner, owner_mode)
                     reply=http.post(url+'/auth/host-setup/session',headers=setup_headers,json={'tenant_id':target_tenant})
                     assert reply.status_code==expected, (owner_mode,reply.status_code,reply.text)
-                assert owner.exec_run(['python','-c',"from pathlib import Path; Path('/tmp/owner-mode').unlink()"]).exit_code==0
+                set_owner_fixture_mode(owner, 'allow')
                 reply=http.post(url+'/auth/host-setup/session',headers=setup_headers,json={'tenant_id':str(uuid.uuid4())})
                 assert reply.status_code==403
                 checks.append(mode + ': denied, malformed and mismatched host authority cannot mint a token')
@@ -300,12 +313,12 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
                     assert facts.json()['second_factor_at'] is None
                     assert facts.headers['cache-control']=='no-store'
                     for peer_mode,status in (('deny',403),('invalid',503)):
-                        assert owner.exec_run(['python','-c',f"from pathlib import Path; Path('/tmp/owner-mode').write_text('{peer_mode}')"]).exit_code==0
+                        set_owner_fixture_mode(owner, peer_mode)
                         denied=http.get(url+path,headers=context_headers[mode])
                         assert denied.status_code==status, denied.text
                         assert (denied.json().get('code')=='membership_revoked')==(status==403)
                         assert denied.headers['cache-control']=='no-store'
-                    assert owner.exec_run(['python','-c',"from pathlib import Path; Path('/tmp/owner-mode').unlink()"]).exit_code==0
+                    set_owner_fixture_mode(owner, 'allow')
                 checks.append(mode + ': connect and verification contexts use owner HTTP with revocation/outage distinction and no fabricated MFA')
                 switch_headers = {'Authorization':'Bearer '+tokens['controlplane-frontend']}
                 switched = http.post(url+'/auth/switch-tenant',headers=switch_headers,json={'tenant_id':target_tenant})
@@ -315,10 +328,10 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
                 assert switched_claims['sub']==subject and switched_claims['tenant_id']==target_tenant
                 assert 'renter' in switched_claims['realm_access']['roles']
                 for peer_mode, expected in (('deny',403),('invalid',503)):
-                    assert owner.exec_run(['python','-c',f"from pathlib import Path; Path('/tmp/owner-mode').write_text('{peer_mode}')"]).exit_code==0
+                    set_owner_fixture_mode(owner, peer_mode)
                     refused=http.post(url+'/auth/switch-tenant',headers=switch_headers,json={'tenant_id':target_tenant})
                     assert refused.status_code==expected, refused.text
-                assert owner.exec_run(['python','-c',"from pathlib import Path; Path('/tmp/owner-mode').unlink()"]).exit_code==0
+                set_owner_fixture_mode(owner, 'allow')
                 assert http.post(url+'/auth/hypermesh-smoke/session',headers=switch_headers).status_code==404
                 checks.append(mode + ': current owner command controls tenant switching and smoke remains disabled')
                 auth_urls[mode] = url
