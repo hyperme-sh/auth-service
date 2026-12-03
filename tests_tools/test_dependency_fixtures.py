@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -21,6 +23,17 @@ def root(tmp_path):
 
 def test_real_published_fixtures_match_pins(root):
     assert module.verify(root)
+
+
+def test_cli_binds_verification_to_its_own_checkout(root):
+    command = [sys.executable, str(ROOT / 'scripts/verify_dependency_fixtures.py')]
+    legitimate = subprocess.run([*command, str(ROOT)], check=True, capture_output=True, text=True)
+    assert {Path(line) for line in legitimate.stdout.splitlines()} == set(module.verify(ROOT))
+
+    rejected = subprocess.run([*command, str(root)], capture_output=True, text=True)
+    assert rejected.returncode != 0
+    assert 'Fixture checkout must match the verifier checkout' in rejected.stderr
+    assert not rejected.stdout
 
 
 def test_tampered_artifact_fails(root):
