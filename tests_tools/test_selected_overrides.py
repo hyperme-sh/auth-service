@@ -42,6 +42,28 @@ class SelectedOverrideTests(unittest.TestCase):
         project.write_text('[tool.uv]\noverride-dependencies=["--index-url=invalid"]\n')
         with self.assertRaises(ValueError):module.selected(project)
 
+    def test_cli_uses_the_checkout_config_and_writes_to_stdout(self):
+        project = self.root / 'pyproject.toml'
+        project.write_text('[tool.uv]\noverride-dependencies=["alternate==1"]\n')
+        output = self.root / 'overrides.txt'
+        command = [sys.executable, str(ROOT / 'scripts/export_selected_overrides.py')]
+
+        pinned = 'operator-ban-store @ git+https://example.org/user.git@' + 'a' * 40 + '#subdirectory=core/contracts'
+        exported = subprocess.run(command, cwd=self.root, input=pinned + '\n',
+                                  check=True, capture_output=True, text=True)
+        self.assertEqual(exported.stdout.splitlines(), module.selected(ROOT / 'pyproject.toml') + [pinned])
+        rejected = subprocess.run([*command, str(project), str(output)], capture_output=True, text=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertFalse(output.exists())
+
+    def test_frozen_git_pins_replace_explicit_tags_without_overriding_registry_packages(self):
+        project = self.root / 'pyproject.toml'
+        project.write_text('[tool.uv]\noverride-dependencies=["Fixture_Core @ git+https://example.org/core.git@v1", "dependency==2"]\n')
+        pin = 'fixture-core @ git+https://example.org/core.git@' + 'a' * 40
+        frozen = [pin, 'dependency==2.1', 'other @ git+https://example.org/other.git@v1']
+
+        self.assertEqual(module.selected(project, frozen), ['dependency==2', pin])
+
     def test_selected_direct_url_overrides_transitive_pin_in_wheel_and_rebuilt_install(self):
         old=wheel(self.root/'old','fixture-events','old')
         new=wheel(self.root/'selected','fixture-events','selected')

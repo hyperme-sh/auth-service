@@ -54,7 +54,10 @@ uv run --frozen "${run_options[@]}" python scripts/export_release_contract.py "$
 # verification is an explicit release operation, not a development prerequisite.
 
 uv export --frozen "${export_options[@]}" --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
-python3 scripts/export_selected_overrides.py pyproject.toml "$scratch/overrides.txt"
+(
+  set -o noclobber
+  python3 scripts/export_selected_overrides.py < "$scratch/requirements.txt" > "$scratch/overrides.txt"
+)
 install_options=(--constraint "$scratch/requirements.txt")
 if [[ -s "$scratch/overrides.txt" ]]; then
   install_options+=(--overrides "$scratch/overrides.txt")
