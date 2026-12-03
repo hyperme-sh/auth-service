@@ -10,6 +10,7 @@ from urllib.parse import urlsplit, parse_qs
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 import uuid
 
@@ -75,7 +76,6 @@ def browser_token(http,issuer_url,realm,password):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', help='Use an existing local image instead of building')
-    parser.add_argument('--evidence', type=Path, required=True)
     args = parser.parse_args()
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     identity = uuid.uuid4().hex
@@ -89,12 +89,12 @@ def main():
     try:
         if not args.image:
             subprocess.run(['docker', 'build', '--build-arg', 'GIT_SHA=' + revision,
-                            '-t', image, '.'], cwd=ROOT, check=True)
+                            '-t', image, '.'], cwd=ROOT, check=True, stdout=sys.stderr)
         built = client.images.get(image)
         built_here = not args.image
         assert built.attrs['Config']['User'] == '65532:65532'
-        print(f"Qualified Auth runtime {built.attrs['Os']}/{built.attrs['Architecture']} ({built.attrs['Size']} bytes)")
-        subprocess.run(['bash', 'scripts/audit-container.sh', image], cwd=ROOT, check=True)
+        print(f"Qualified Auth runtime {built.attrs['Os']}/{built.attrs['Architecture']} ({built.attrs['Size']} bytes)", file=sys.stderr)
+        subprocess.run(['bash', 'scripts/audit-container.sh', image], cwd=ROOT, check=True, stdout=sys.stderr)
         network = client.networks.create('auth-qualification-' + identity)
 
         def start(selected_image, *, name, environment=None, command=None, port=None):
@@ -352,12 +352,11 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
                     ended=http.get(url+path,headers=context_headers[mode])
                     assert ended.status_code==403 and 'membership_revoked' not in ended.text
             checks.append('Native issuer logout is denied before membership, distinct from owner outage')
-        args.evidence.parent.mkdir(parents=True, exist_ok=True)
-        args.evidence.write_text(json.dumps({'source_revision': revision, 'image_id': built.id,
+        print(json.dumps({'source_revision': revision, 'image_id': built.id,
             'image_revision': built.attrs['Config']['Labels']['org.opencontainers.image.revision'],
             'fixtures': {'postgres': POSTGRES_IMAGE, 'keycloak': KEYCLOAK_IMAGE}, 'checks': checks,
-            'scope': 'Disposable auth container/issuer with an explicit owner HTTP fixture; actual owner SQL/RLS runs separately in package tests; no deployment or provider activation'}, indent=2)+'\n')
-        print(f'{len(checks)} standalone container acceptance groups passed')
+            'scope': 'Disposable auth container/issuer with an explicit owner HTTP fixture; actual owner SQL/RLS runs separately in package tests; no deployment or provider activation'}, indent=2))
+        print(f'{len(checks)} standalone container acceptance groups passed', file=sys.stderr)
     finally:
         cleanup_errors = []
         for container in reversed(containers):

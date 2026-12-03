@@ -2,6 +2,8 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import zipfile
 import pytest
 
@@ -20,16 +22,16 @@ def wheel(tmp_path, version='0.2.0', change=None):
 
 
 def test_metadata_change_preserves_complete_runtime_contract(tmp_path):
-    a,_ = exporter.snapshot(wheel(tmp_path));b,e = exporter.snapshot(wheel(tmp_path,'0.24.0'))
+    a,_ = exporter.snapshot(wheel(tmp_path).read_bytes());b,e = exporter.snapshot(wheel(tmp_path,'0.24.0').read_bytes())
     assert a == b
     assert e['version'] == '0.24.0'
     assert e['wheel_sha256'] == hashlib.sha256((tmp_path/'test.whl').read_bytes()).hexdigest()
 
 
 def test_runtime_change_is_detected_without_execution(tmp_path):
-    first,_=exporter.snapshot(wheel(tmp_path))
+    first,_=exporter.snapshot(wheel(tmp_path).read_bytes())
     def change(f):f['auth_service/model.py']=b'raise RuntimeError("do not import")\n'
-    second,_=exporter.snapshot(wheel(tmp_path,change=change))
+    second,_=exporter.snapshot(wheel(tmp_path,change=change).read_bytes())
     assert first != second
 
 
@@ -40,4 +42,13 @@ def test_runtime_change_is_detected_without_execution(tmp_path):
     lambda f:f.update({'auth_service-0.2.0.dist-info/METADATA':b'Name: other\nVersion: 0.2.0\n'}),
 ])
 def test_invalid_inventory_or_identity_rejected(tmp_path,change):
-    with pytest.raises(ValueError):exporter.snapshot(wheel(tmp_path,change=change))
+    with pytest.raises(ValueError):exporter.snapshot(wheel(tmp_path,change=change).read_bytes())
+
+
+def test_release_export_reads_wheel_bytes_from_standard_input(tmp_path):
+    raw = wheel(tmp_path).read_bytes()
+    output = tmp_path / 'contract'
+    subprocess.run(
+        [sys.executable, spec.origin, '--output', str(output)], input=raw, check=True,
+    )
+    assert (output / 'contract.json').read_bytes() == exporter.snapshot(raw)[0]

@@ -187,8 +187,8 @@ Configure KEYCLOAK_ISSUER, KEYCLOAK_JWKS_URL and the intended client allowlists;
 identity mutations also require AUTH_IDENTITY_OWNER_URL and
 AUTH_IDENTITY_OWNER_TOKEN for the separately deployed user owner.
 
-`uv run --frozen python scripts/check-container.py --evidence /tmp/auth-container.json`
-builds a local image and uses disposable PostgreSQL and Keycloak containers. It
+In CI, `scripts/check-container.py` uses a qualified image and disposable PostgreSQL
+and Keycloak containers. It writes its JSON report to standard output and
 checks fresh nonprivileged owner migrations, installed runtime startup, native
 JWKS and introspection authentication, age and setup-client denials, tenant-header
 isolation and native logout. Every exposed fixture port binds only to loopback;
@@ -242,9 +242,10 @@ switching, session facts, cross-tenant refusal, durable ban/lift, owner outage a
 issuer logout. Smoke and public closure stay off; no provider operation occurs.
 
 Build each image from its normal Dockerfile at the selected immutable source.
-Supply `--auth-image`, `--auth-revision`, `--auth-wheel`, `--owner-image`,
-`--owner-revision`, `--owner-wheel` and `--evidence` explicitly. Download the wheels
-from successful exact-head qualification and verify artifact digests first. The
+The report goes to standard output. The required inputs are `--auth-image`,
+`--auth-revision`, `--auth-wheel`, `--owner-image`, `--owner-revision`, and
+`--owner-wheel`. Use wheels from successful qualification of those revisions
+and verify their artifact digests first. The
 package lane must have installed its verified identity-owner fixture. The runner
 removes only its own disposable containers, network and anonymous volumes. It
 never selects a shared database, publishes images or changes TEST deployment.

@@ -48,7 +48,8 @@ uv run --frozen "${run_options[@]}" pytest --junitxml="$scratch/source.xml"
 uv build --out-dir "$scratch/dist"
 uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/dist"
 uv run --frozen "${run_options[@]}" pytest -q tests_tools
-uv run --frozen "${run_options[@]}" python scripts/export_release_contract.py "$scratch"/dist/*.whl --output "$scratch/contract"
+source_wheels=("$scratch"/dist/*.whl)
+uv run --frozen "${run_options[@]}" python scripts/export_release_contract.py --output "$scratch/contract" < "${source_wheels[0]}"
 # Development builds export their own artifact contract. Historical candidate
 # manifests describe different bytes and remain unchanged; exact candidate
 # verification is an explicit release operation, not a development prerequisite.
@@ -87,7 +88,8 @@ with tarfile.open(next((root / 'dist').glob('*.tar.gz'))) as archive:
 PY
 uv build --wheel "$scratch"/sdist/* --out-dir "$scratch/rebuilt"
 uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/rebuilt"
-uv run --frozen "${run_options[@]}" python scripts/export_release_contract.py "$scratch"/rebuilt/*.whl --output "$scratch/rebuilt-contract"
+rebuilt_wheels=("$scratch"/rebuilt/*.whl)
+uv run --frozen "${run_options[@]}" python scripts/export_release_contract.py --output "$scratch/rebuilt-contract" < "${rebuilt_wheels[0]}"
 cmp "$scratch/contract/contract.json" "$scratch/rebuilt-contract/contract.json"
 if (( ${#fixture_wheels[@]} )); then
   uv pip install --no-config --python "$scratch/venv/bin/python" --no-deps --reinstall "$scratch"/rebuilt/*.whl

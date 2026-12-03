@@ -6,11 +6,11 @@ import io
 import json
 from pathlib import Path, PurePosixPath
 import re
+import sys
 import zipfile
 
 
-def snapshot(wheel):
-    raw = Path(wheel).read_bytes()
+def snapshot(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or any('..' in PurePosixPath(n).parts or n.startswith('/') for n in names):
@@ -46,10 +46,9 @@ def snapshot(wheel):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('wheel', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    contract, evidence = snapshot(args.wheel)
+    contract, evidence = snapshot(sys.stdin.buffer.read())
     args.output.mkdir(parents=True, exist_ok=False)
     (args.output/'contract.json').write_bytes(contract)
     (args.output/'evidence.json').write_text(json.dumps(evidence, indent=2, sort_keys=True)+'\n')
