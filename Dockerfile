@@ -1,4 +1,4 @@
-FROM python:3.13-alpine AS build
+FROM python:3.15-alpine AS build
 COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
 RUN apk add --no-cache git ca-certificates
 WORKDIR /app
@@ -12,7 +12,7 @@ COPY .github/workflows/third-party-notices/ /opt/legal-supplements/
 COPY scripts/prepare_notices.py /opt/prepare_notices.py
 RUN /app/.venv/bin/python -I /opt/prepare_notices.py /opt/notices /opt/legal-supplements
 
-FROM python:3.13-alpine
+FROM python:3.15-alpine
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY --from=build /opt/notices /usr/share/doc/auth-service/third-party
