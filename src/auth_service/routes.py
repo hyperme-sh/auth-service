@@ -4,7 +4,6 @@ import secrets
 import uuid
 from typing import Annotated
 
-import jwt
 import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -36,6 +35,7 @@ from auth_service.keycloak_oidc import (
     build_authorization_url,
     exchange_authorization_code,
     refresh_tokens,
+    verified_issuance_claims,
 )
 from api.infrastructure.persistence.db_session import get_db_session
 
@@ -52,7 +52,6 @@ from auth_service.schemas import (
 )
 from auth_service.tenant_switch import authorize_tenant_switch
 from auth_service.host_setup import authorize_host_setup
-from auth_service.token_validation import unsafe_subject_from_token
 
 from auth_service.connect_session import router as connect_session_router
 
@@ -66,18 +65,14 @@ FORUM_TEST_HOST_TENANT = uuid.UUID("afee9b29-1706-5590-bbbf-e58df8945ac0")
 FORUM_TEST_ISSUER = "https://auth.test.hyperme.sh/realms/controlplane"
 
 
-def _unsafe_payload(access_token: str) -> dict:
+async def _provider_issuance_claims(access_token: str) -> dict:
     try:
-        return jwt.decode(
-            access_token,
-            options={
-                "verify_signature": False,
-                "verify_aud": False,
-                "verify_exp": False,
-            },
-        )
-    except Exception:
-        return {}
+        return await verified_issuance_claims(access_token)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to verify issued access token",
+        ) from exc
 
 
 @router.post(
@@ -122,8 +117,8 @@ async def auth_callback(code: str, state: str | None = None) -> TokenBundleRespo
             detail="Token response missing access_token",
         )
 
-    payload = _unsafe_payload(access)
-    sub = unsafe_subject_from_token(access) or "unknown"
+    payload = await _provider_issuance_claims(access)
+    sub = payload["sub"]
     tid = tenant_uuid_from_claims(payload)
     idp = identity_provider_from_claims(payload)
 
@@ -175,8 +170,8 @@ async def auth_refresh(body: RefreshTokenRequest) -> TokenBundleResponse:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Token response missing access_token",
         )
-    payload = _unsafe_payload(access)
-    sub = unsafe_subject_from_token(access) or "unknown"
+    payload = await _provider_issuance_claims(access)
+    sub = payload["sub"]
     tid = tenant_uuid_from_claims(payload)
     await outbox.publish_auth_event(
         token=access,
@@ -264,8 +259,7 @@ async def auth_switch_tenant(
             claims, body.tenant_id, grant.role_name, proposed
         ),
     )
-    payload = _unsafe_payload(access)
-    sub = unsafe_subject_from_token(access) or user.sub or "unknown"
+    sub = str(claims.get("sub") or user.sub or "unknown")
     await outbox.publish_auth_event(
         token=access,
         tenant_id=body.tenant_id,
@@ -273,7 +267,7 @@ async def auth_switch_tenant(
         payload=AuthTokenIssuedPayload(
             subject=sub,
             grant_type="tenant_switch",
-            client_id=str(payload.get("azp") or settings.keycloak_client_id),
+            client_id=str(claims.get("azp") or settings.keycloak_client_id),
         ).model_dump(mode="json"),
     )
     return TokenBundleResponse(

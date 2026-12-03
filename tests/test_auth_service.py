@@ -13,6 +13,9 @@ from api.common.exceptions import UnauthorizedException
 from api.core import config as api_config
 
 
+_TOKEN_URL = "http://keycloak.test/realms/demo/protocol/openid-connect/token"
+
+
 def _sample_access_jwt(*, sub: str = "u1", tenant_id: str | None = None) -> str:
     payload: dict = {"sub": sub}
     if tenant_id:
@@ -47,9 +50,12 @@ async def test_login_accepts_identity_provider_hint(http_client):
 @respx.mock
 async def test_callback_exchanges_code_and_publishes_events(app, event_sink, http_client):
     tid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    access = _sample_access_jwt(sub="u1", tenant_id=tid)
-    token_url = "http://keycloak.test/realms/demo/protocol/openid-connect/token"
-    respx.post(token_url).mock(
+    access = "issuer-token"
+    respx.post(_TOKEN_URL + "/introspect").mock(return_value=Response(200, json={
+        "active": True, "client_id": "test-client", "sub": "u1", "tenant_id": tid,
+        "idp_alias": "test-broker",
+    }))
+    respx.post(_TOKEN_URL).mock(
         return_value=Response(
             200,
             json={
@@ -72,17 +78,21 @@ async def test_callback_exchanges_code_and_publishes_events(app, event_sink, htt
     assert AUTH_TOKEN_ISSUED_V1 in types
     login_ev = next(e for e in event_sink if e["event_type"] == AUTH_LOGIN_SUCCESS_V1)
     assert login_ev["payload"]["subject"] == "u1"
+    assert login_ev["payload"]["tenant_id"] == tid
+    assert login_ev["payload"]["identity_provider"] == "test-broker"
 
 
 @pytest.mark.asyncio
 @respx.mock
 async def test_refresh_publishes_token_issued(event_sink, http_client):
-    token_url = "http://keycloak.test/realms/demo/protocol/openid-connect/token"
-    respx.post(token_url).mock(
+    respx.post(_TOKEN_URL + "/introspect").mock(return_value=Response(200, json={
+        "active": True, "azp": "test-client", "sub": "u2",
+    }))
+    respx.post(_TOKEN_URL).mock(
         return_value=Response(
             200,
             json={
-                "access_token": _sample_access_jwt(sub="u2"),
+                "access_token": "refreshed-token",
                 "expires_in": 60,
                 "token_type": "Bearer",
             },
@@ -90,7 +100,27 @@ async def test_refresh_publishes_token_issued(event_sink, http_client):
     )
     r = await http_client.post("/auth/refresh", json={"refresh_token": "old"})
     assert r.status_code == 200
-    assert any(e["event_type"] == AUTH_TOKEN_ISSUED_V1 for e in event_sink)
+    issued = next(e for e in event_sink if e["event_type"] == AUTH_TOKEN_ISSUED_V1)
+    assert issued["payload"]["subject"] == "u2"
+
+
+@pytest.mark.asyncio
+@respx.mock
+@pytest.mark.parametrize("claims", [
+    {"active": False, "client_id": "test-client", "sub": "u1"},
+    {"active": True, "client_id": "other-client", "sub": "u1"},
+    {"active": True, "client_id": "test-client", "azp": "other-client", "sub": "u1"},
+    {"active": True, "client_id": "test-client", "iss": "http://other.test", "sub": "u1"},
+    {"active": True, "client_id": "test-client"},
+])
+async def test_refresh_rejects_unverified_issuer_claims(http_client, event_sink, claims):
+    respx.post(_TOKEN_URL).mock(return_value=Response(200, json={"access_token": "issuer-token"}))
+    respx.post(_TOKEN_URL + "/introspect").mock(return_value=Response(200, json=claims))
+
+    response = await http_client.post("/auth/refresh", json={"refresh_token": "old"})
+
+    assert response.status_code == 502
+    assert event_sink == []
 
 
 @pytest.mark.asyncio
@@ -332,6 +362,9 @@ async def test_new_keycloak_user_gets_an_ordinary_session(app, http_client, even
     respx.post("http://keycloak.test/realms/demo/protocol/openid-connect/token").mock(
         return_value=Response(200, json={"access_token": access, "refresh_token": "refresh-fixture"}),
     )
+    respx.post(_TOKEN_URL + "/introspect").mock(return_value=Response(200, json={
+        "active": True, "client_id": "test-client", "sub": subject,
+    }))
     callback = await http_client.get("/auth/callback", params={
         "code": "new-account-code", "state": login.json()["state"],
     })
@@ -369,3 +402,6 @@ async def test_new_keycloak_user_gets_an_ordinary_session(app, http_client, even
     assert claims["sub"] == subject
     assert claims["tenant_id"] == str(MARKETPLACE_TENANT_ID)
     assert "nightly_run" not in claims
+    switch_event = next(event for event in event_sink if event["tenant_id"] == MARKETPLACE_TENANT_ID)
+    assert switch_event["payload"]["subject"] == subject
+    assert switch_event["payload"]["client_id"] == "controlplane-frontend"

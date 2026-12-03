@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-import jwt
 from jwt import InvalidTokenError
 
 from controlplane_api.exceptions import UnauthorizedException
@@ -64,16 +63,3 @@ async def _validate_access_token(access_token: str) -> dict[str, Any]:
         raise UnauthorizedException("Invalid or expired access token") from e
     except Exception as e:
         raise UnauthorizedException("Invalid or expired access token") from e
-
-
-def unsafe_subject_from_token(access_token: str) -> str | None:
-    """Decode JWT payload without verification (event correlation only)."""
-    try:
-        payload = jwt.decode(
-            access_token,
-            options={"verify_signature": False, "verify_aud": False, "verify_exp": False},
-        )
-        sub = payload.get("sub")
-        return str(sub) if sub else None
-    except Exception:
-        return None
