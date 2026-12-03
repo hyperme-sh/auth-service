@@ -50,9 +50,10 @@ class Handler(BaseHTTPRequestHandler):
             if set(value) != {'subject', 'tenant_id'}:
                 return self.reply(422, None)
             requested_subject = value['subject']
-        with Path('/tmp/owner-requests.jsonl').open('a') as output:
-            output.write(json.dumps(value) + '\n')
-        mode = Path('/tmp/owner-mode').read_text() if Path('/tmp/owner-mode').exists() else 'allow'
+        try:
+            mode = Path('mode').read_text()
+        except FileNotFoundError:
+            mode = 'allow'
         if mode == 'invalid':
             return self.reply(200, {'user_id': 'not-a-uuid'})
         if mode != 'allow' or requested_subject != subject or value['tenant_id'] != tenant:
