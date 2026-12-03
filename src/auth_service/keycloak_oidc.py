@@ -114,3 +114,23 @@ async def introspect_access_token(
     finally:
         if close:
             await c.aclose()
+
+
+async def verified_issuance_claims(access_token: str) -> dict[str, Any]:
+    """Get event identity from the issuer that exchanged or refreshed the token."""
+    claims = await introspect_access_token(access_token)
+    if not isinstance(claims, dict) or claims.get("active") is not True:
+        raise ValueError("Issuer did not confirm an active access token")
+
+    client_id = claims.get("client_id") or claims.get("azp")
+    if (
+        not client_id
+        or client_id != settings.keycloak_client_id
+        or any(claims.get(name) not in (None, client_id) for name in ("client_id", "azp"))
+        or claims.get("iss") not in (None, _issuer_base())
+    ):
+        raise ValueError("Issuer returned an access token for a different client or realm")
+    subject = claims.get("sub")
+    if not isinstance(subject, str) or not subject.strip():
+        raise ValueError("Issuer returned an access token without a subject")
+    return claims
