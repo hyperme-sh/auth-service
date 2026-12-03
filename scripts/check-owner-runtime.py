@@ -43,7 +43,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('auth-image','auth-revision','owner-image','owner-revision'):
         parser.add_argument('--'+name, required=True)
-    parser.add_argument('--evidence',type=Path,required=True)
     parser.add_argument('--auth-wheel',type=Path,required=True)
     parser.add_argument('--owner-wheel',type=Path,required=True)
     args = parser.parse_args()
@@ -177,9 +176,8 @@ def main():
             for mode,url in auths.items():
                 ended=http.get(url+'/auth/connect-session-context',headers=contexts[mode]);assert ended.status_code==403 and 'membership_revoked' not in ended.text
             checks.append('Issuer logout is rejected before membership even while real owner is unavailable')
-        args.evidence.parent.mkdir(parents=True,exist_ok=True)
-        args.evidence.write_text(json.dumps({'schema_version':1,'scope':'disposable actual-owner HTTP runtime; not fleet deployment','auth_revision':args.auth_revision,'auth_image_id':auth_image.id,'owner_revision':args.owner_revision,'owner_image_id':owner_image.id,'historical_manifest':json.loads((ROOT/'tests/historical_db/manifest.json').read_text()),'reconciliation':policy,'reconciliation_fixture':fixture_manifest,'auth_runtime':auth_bytes,'owner_runtime':owner_bytes,'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'checks':checks},indent=2)+'\n')
-        print(str(len(checks))+' real owner/Auth runtime acceptance groups passed')
+        print(json.dumps({'schema_version':1,'scope':'disposable actual-owner HTTP runtime; not fleet deployment','auth_revision':args.auth_revision,'auth_image_id':auth_image.id,'owner_revision':args.owner_revision,'owner_image_id':owner_image.id,'historical_manifest':json.loads((ROOT/'tests/historical_db/manifest.json').read_text()),'reconciliation':policy,'reconciliation_fixture':fixture_manifest,'auth_runtime':auth_bytes,'owner_runtime':owner_bytes,'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'checks':checks},indent=2))
+        print(str(len(checks))+' real owner/Auth runtime acceptance groups passed', file=sys.stderr)
     finally:
         if engine is not None:engine.dispose()
         for c in reversed(containers):c.remove(force=True,v=True)

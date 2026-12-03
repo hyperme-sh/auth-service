@@ -31,12 +31,14 @@ jobs:
           TEST_EVIDENCE_DIR="$TEST_EVIDENCE_DIR" bash scripts/check-package.sh --fixtures
       - name: Qualify standalone container with disposable issuer and database
         if: github.event_name == 'workflow_dispatch'
-        run: >-
-          bash scripts/anonymous-command.sh env
-          UV_PROJECT_ENVIRONMENT="$QUALIFICATION_VENV"
-          UV_PYTHON_INSTALL_DIR="$QUALIFICATION_VENV-python"
-          RELEASE_ARTIFACT_DIR="$RELEASE_ARTIFACT_DIR"
-          uv run --no-sync python scripts/check-container.py --evidence "$TEST_EVIDENCE_DIR/container.json"
+        run: |
+          set -o noclobber
+          bash scripts/anonymous-command.sh env \
+          UV_PROJECT_ENVIRONMENT="$QUALIFICATION_VENV" \
+          UV_PYTHON_INSTALL_DIR="$QUALIFICATION_VENV-python" \
+          RELEASE_ARTIFACT_DIR="$RELEASE_ARTIFACT_DIR" \
+          uv run --no-sync python scripts/check-container.py > "$TEST_EVIDENCE_DIR/container.json"
+          python3 -m json.tool "$TEST_EVIDENCE_DIR/container.json" > /dev/null
       - name: Explicit transfer permission contract and coverage
         run: |
           uv pip install --python "$QUALIFICATION_VENV/bin/python" coverage==7.6.1
