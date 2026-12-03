@@ -129,4 +129,7 @@ def verify(root):
 
 
 if __name__ == '__main__':
-    print('\n'.join(str(p) for p in verify(sys.argv[1])))
+    checkout = Path(__file__).resolve().parents[1]
+    if len(sys.argv) != 2 or Path(sys.argv[1]).resolve() != checkout:
+        raise SystemExit('Fixture checkout must match the verifier checkout')
+    print('\n'.join(str(p) for p in verify(checkout)))
