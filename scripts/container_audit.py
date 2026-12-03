@@ -37,7 +37,7 @@ def wheels(directory):
 
 
 def layers(archive, destination):
-    with tarfile.open(archive) as outer:
+    with tarfile.open(fileobj=archive) as outer:
         manifest = json.load(outer.extractfile('manifest.json'))
         if len(manifest) != 1:
             raise ValueError('Expected one saved image')
@@ -120,15 +120,17 @@ def verify_notice_bundle(directory, distributions):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('mode', choices=['wheels', 'image', 'installed'])
-    parser.add_argument('path', type=Path)
-    parser.add_argument('--output', type=Path)
+    modes = parser.add_subparsers(dest='mode', required=True)
+    modes.add_parser('wheels').add_argument('path', type=Path)
+    modes.add_parser('image', help='Read the saved image from stdin and export layers in the working directory')
+    modes.add_parser('installed').add_argument('path', type=Path)
     args = parser.parse_args()
     if args.mode == 'wheels':
         wheels(args.path)
     elif args.mode == 'image':
-        print(json.dumps(layers(args.path, args.output)))
-        normalize_scan_names(args.output)
+        output = Path.cwd() / 'layers'
+        print(json.dumps(layers(sys.stdin.buffer, output)))
+        normalize_scan_names(output)
     else:
         inventory = installed(args.path)
         verify_notice_bundle(Path('/usr/share/doc/auth-service'), inventory)

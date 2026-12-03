@@ -4,7 +4,10 @@ from pathlib import PurePosixPath
 import sys
 import tarfile
 
-with tarfile.open(sys.argv[1]) as image:
+if len(sys.argv) != 1:
+    raise SystemExit('Usage: assert-no-source-bundles.py < image.tar')
+
+with tarfile.open(fileobj=sys.stdin.buffer) as image:
     manifests = json.load(image.extractfile('manifest.json'))
     if len(manifests) != 1:
         raise ValueError('Expected one qualified image')
