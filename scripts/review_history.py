@@ -1,9 +1,9 @@
 """Inventory reachable source history without rewriting refs or printing contents."""
-import argparse
 import io
 import json
 from pathlib import Path, PurePosixPath
 import subprocess
+import sys
 import zipfile
 
 from container_audit import check_member
@@ -60,12 +60,10 @@ def review(root, scan_directory):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser()
-    parser.add_argument('scan_directory', type=Path)
-    parser.add_argument('report', type=Path)
-    args = parser.parse_args()
-    result = review(Path(__file__).resolve().parents[1], args.scan_directory)
-    args.report.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n')
+    if len(sys.argv) != 1:
+        raise SystemExit('Usage: review_history.py (run from a private scan directory)')
+    result = review(Path(__file__).resolve().parents[1], Path.cwd() / 'objects')
+    print(json.dumps(result, indent=2, sort_keys=True))
     print(json.dumps({'scanned_objects': result['scanned_objects'],
                       'hosted_history_findings': len(result['history_findings']),
-                      'source_publication_ready': False}))
+                      'source_publication_ready': False}), file=sys.stderr)

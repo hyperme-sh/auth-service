@@ -42,3 +42,15 @@ def test_shallow_history_is_refused(monkeypatch, tmp_path):
     monkeypatch.setattr(history, 'git', lambda *args: b'true\n')
     with pytest.raises(ValueError, match='non-shallow'):
         history.review(tmp_path, tmp_path / 'scan')
+
+
+@pytest.mark.parametrize('script', ['review_history.py', 'verify_history_review.py'])
+def test_history_cli_rejects_caller_supplied_paths(tmp_path, script):
+    report = tmp_path / 'report.json'
+    result = subprocess.run(
+        [sys.executable, str(SCRIPTS / script), str(tmp_path / 'objects'), str(report)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert 'Usage:' in result.stderr
+    assert not list(tmp_path.iterdir())
