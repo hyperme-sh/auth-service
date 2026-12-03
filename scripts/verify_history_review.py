@@ -36,4 +36,8 @@ def verify(report, reviewed):
     return {'reviewed_coordinates': len(known), 'publication_cleared': False}
 
 if __name__ == '__main__':
-    print(json.dumps(verify(json.loads(Path(sys.argv[1]).read_text()), json.loads(Path(sys.argv[2]).read_text()))))
+    if len(sys.argv) != 1:
+        raise SystemExit('Usage: verify_history_review.py < report.json')
+    checkout = Path(__file__).resolve().parents[1]
+    review_file = checkout / '.github/workflows/historical-content-review.json'
+    print(json.dumps(verify(json.load(sys.stdin), json.loads(review_file.read_text()))))
