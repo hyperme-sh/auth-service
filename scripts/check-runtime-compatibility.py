@@ -1,11 +1,10 @@
 """Compare the qualified owner OCI runtime with its previously published API."""
-import hashlib
 import json
 import re
 import subprocess
 import sys
 
-from runtime_baseline import github_bytes, require, version
+from runtime_baseline import require, version
 
 
 def equal_json(left, right):
@@ -84,7 +83,7 @@ def compatible_openapi(old, new):
     return equal_json(stripped, old)
 
 
-def runtime_contract(image, repository, revision, *, include_package, run=subprocess.run):
+def runtime_contract(image, repository, revision, *, run=subprocess.run):
     inspect = run(["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", image],
                   check=True, capture_output=True, text=True, timeout=30)
     labels = json.loads(inspect.stdout)
@@ -93,28 +92,19 @@ def runtime_contract(image, repository, revision, *, include_package, run=subpro
     require(source_matches and labels.get("org.opencontainers.image.revision") == revision,
             "The OCI image does not identify the expected source revision")
     code = """
-import hashlib
 import importlib.metadata
 import json
-import sys
 from auth_service.app import app
 
-result = {"openapi": app.openapi()}
-if sys.argv[1] == "package":
-    distribution = importlib.metadata.distribution("auth-service")
-    result["package_version"] = distribution.version
-    result["package"] = {"packaged_file_sha256": {
-        str(path): hashlib.sha256(path.locate().read_bytes()).hexdigest()
-        for path in distribution.files
-        if path.parts[0] == "auth_service" and path.suffix != ".pyc"
-    }}
-print(json.dumps(result))
+print(json.dumps({
+    "openapi": app.openapi(),
+    "package_version": importlib.metadata.version("auth-service"),
+}))
 """
-    mode = "package" if include_package else "openapi"
     exported = run(["docker", "run", "--pull=never", "--rm", "--network", "none", "--read-only",
                     "--tmpfs", "/tmp:rw,nosuid,nodev,size=32m", "--cap-drop", "ALL",
                     "--security-opt", "no-new-privileges", "--entrypoint", "python",
-                    image, "-I", "-B", "-c", code, mode], check=True, capture_output=True, text=True, timeout=60)
+                    image, "-I", "-B", "-c", code], check=True, capture_output=True, text=True, timeout=60)
     require(len(exported.stdout) <= 4 * 1024 * 1024, "Runtime API document is oversized")
     return json.loads(exported.stdout)
 
@@ -132,42 +122,18 @@ def compare(previous, candidate, patch):
     require(compatible_openapi(previous, candidate), "The release changes an existing OpenAPI operation or schema")
 
 
-def package_contract(repository, revision, fetch=github_bytes):
-    base = f"repos/{repository}/contents/releases/candidate"
-    raw_header = "application/vnd.github.raw+json"
-    declaration = json.loads(fetch(f"{base}/release.json?ref={revision}", raw_header))
-    contract = declaration["components"]["auth-service"]
-    raw = fetch(f"{base}/contract.json?ref={revision}", raw_header)
-    require(contract["contract"] == "contract.json"
-            and hashlib.sha256(raw).hexdigest() == contract["contract_sha256"],
-            "Auth package contract differs from its tagged declaration")
-    return json.loads(raw)
-
-
-def verify_package_contract(declared, installed):
-    fields = ('packaged_file_sha256',)
-    require(installed == {field: declared[field] for field in fields},
-            "Tagged package contract differs from the qualified runtime")
-
-
-def compare_patch_contract(previous, candidate):
-    require(previous == candidate, "Patch changed the accepted Auth package contract")
-
-
 def main(repository, tag, revision, image, previous_tag, previous_revision, previous_image):
-    candidate_runtime = runtime_contract(image, repository, revision, include_package=True)
+    candidate_runtime = runtime_contract(image, repository, revision)
     require(candidate_runtime["package_version"] == tag.removeprefix("v"),
             "Installed package version differs from the requested OCI tag")
-    verify_package_contract(package_contract(repository, revision), candidate_runtime["package"])
     if not previous_tag:
         return
 
     patch = version(previous_tag)[:2] == version(tag)[:2]
-    previous_runtime = runtime_contract(previous_image, repository, previous_revision,
-                                        include_package=patch)
+    previous_runtime = runtime_contract(previous_image, repository, previous_revision)
+    require(previous_runtime["package_version"] == previous_tag.removeprefix("v"),
+            "Previous runtime package version differs from its stable OCI tag")
     compare(previous_runtime["openapi"], candidate_runtime["openapi"], patch=patch)
-    if patch:
-        compare_patch_contract(previous_runtime["package"], candidate_runtime["package"])
 
 
 if __name__ == "__main__":

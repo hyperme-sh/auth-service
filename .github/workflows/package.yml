@@ -56,6 +56,14 @@ jobs:
           RELEASE_ARTIFACT_DIR="$RELEASE_ARTIFACT_DIR" \
           uv run --no-sync python scripts/check-container.py --image "$QUALIFIED_IMAGE" > "$TEST_EVIDENCE_DIR/container.json"
           python3 -m json.tool "$TEST_EVIDENCE_DIR/container.json" > /dev/null
+      - name: Record the qualified Auth wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheels=("$RELEASE_ARTIFACT_DIR"/auth_service-*.whl)
+          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
+          identity=$(python3 scripts/inspect_release_wheel.py "${wheels[0]}" --image "$QUALIFIED_IMAGE")
+          jq -er '"qualified-auth-wheel " + .version + " " + .wheel_sha256' <<< "$identity"
       - name: Publish qualified current main to moving TEST
         env:
           GHCR_TOKEN: ${{ github.token }}

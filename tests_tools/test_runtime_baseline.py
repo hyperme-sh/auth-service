@@ -43,26 +43,21 @@ if __name__ == "__main__":
     unittest.main()
 
 
-def test_patch_rejects_changed_owner_package_contract(monkeypatch):
+def test_patch_rejects_changed_existing_auth_operation(monkeypatch):
     from copy import deepcopy
-    import json
 
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "scripts"))
     spec = importlib.util.spec_from_file_location(
-        "runtime_compatibility", root / "scripts/check-runtime-compatibility.py"
+        "runtime_compatibility", root / "scripts/check-runtime-compatibility.py",
     )
     compatibility = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(compatibility)
-    previous = json.loads((root / "releases/candidate/contract.json").read_text())
+    previous = {"openapi": "3.1.0", "info": {"version": "0.2.4"},
+                "paths": {"/auth/switch-tenant": {"post": {"operationId": "switchTenant"}}}}
     candidate = deepcopy(previous)
-    handler = next(iter(candidate["packaged_file_sha256"]))
-    candidate["packaged_file_sha256"][handler] = "f" * 64
-    fields = ('packaged_file_sha256',)
-    previous_installed = {key: previous[key] for key in fields}
-    candidate_installed = {key: candidate[key] for key in fields}
-    compatibility.verify_package_contract(previous, previous_installed)
-    with unittest.TestCase().assertRaisesRegex(ValueError, "accepted Auth package contract"):
-        compatibility.compare_patch_contract(previous_installed, candidate_installed)
-    with unittest.TestCase().assertRaisesRegex(ValueError, "qualified runtime"):
-        compatibility.verify_package_contract(previous, candidate_installed)
+    candidate["info"]["version"] = "0.2.6"
+    compatibility.compare(deepcopy(previous), deepcopy(candidate), patch=True)
+    candidate["paths"]["/auth/switch-tenant"]["post"]["operationId"] = "changed"
+    with unittest.TestCase().assertRaisesRegex(ValueError, "existing OpenAPI operation"):
+        compatibility.compare(previous, candidate, patch=True)

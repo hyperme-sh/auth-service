@@ -1,38 +1,55 @@
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
+
 import pytest
 
-spec = importlib.util.spec_from_file_location('verify_release_candidate', Path(__file__).resolve().parents[1] / 'scripts/verify_release_candidate.py')
+spec = importlib.util.spec_from_file_location(
+    'verify_release_candidate', Path(__file__).resolve().parents[1] / 'scripts/verify_release_candidate.py',
+)
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 
 
-def fixture(tmp_path):
-    contract = tmp_path / 'contract.json'; contract.write_text('{"real_api": "example test fixture"}\n')
-    sha = hashlib.sha256(contract.read_bytes()).hexdigest()
-    evidence = tmp_path / 'evidence.json'; evidence.write_text(json.dumps({'version': '0.24.0', 'wheel_sha256': 'a'*64, 'contract_sha256': sha}))
+@pytest.fixture
+def release(tmp_path):
     manifest = tmp_path / 'release.json'
-    data = {'schema_version': 1, 'line': '0.24', 'components': {'owner': {'version': '0.24.0', 'contract': 'contract.json', 'contract_sha256': sha, 'artifact': {'kind': 'package', 'sha256': 'a'*64, 'uri': 'urn:sha256:'+'a'*64}}}}
-    return manifest, contract, evidence, data
+    digest = 'a' * 64
+    data = {
+        'schema_version': 1,
+        'line': '0.2',
+        'components': {
+            'auth-service': {
+                'version': '0.2.6',
+                'artifact': {'kind': 'package', 'sha256': digest, 'uri': 'urn:sha256:' + digest},
+            },
+        },
+    }
+    return manifest, data
 
 
-def test_accepts_exact_built_candidate(tmp_path):
-    manifest, contract, evidence, data = fixture(tmp_path)
+def test_accepts_exact_whole_wheel_identity(release):
+    manifest, data = release
     manifest.write_text(json.dumps(data))
-    verifier.verify(manifest, contract, evidence, 'owner')
+    assert verifier.declared_wheel(manifest, '0.2.6') == 'a' * 64
 
 
-@pytest.mark.parametrize('change', ['version','artifact','contract','owner','line','uri'])
-def test_rejects_mismatched_candidate(tmp_path, change):
-    manifest, contract, evidence, data = fixture(tmp_path)
-    c = data['components']['owner']
-    if change == 'version': c['version'] = '0.24.1'
-    if change == 'artifact': c['artifact']['sha256'] = 'b'*64
-    if change == 'contract': c['contract_sha256'] = 'b'*64
-    if change == 'owner': data['components']['other'] = data['components'].pop('owner')
-    if change == 'line': data['line'] = '0.25'
-    if change == 'uri': c['artifact']['uri'] = 'https://example.invalid/unverified'
+@pytest.mark.parametrize('change', ['version', 'artifact', 'owner', 'line', 'uri', 'extra'])
+def test_rejects_mismatched_candidate(release, change):
+    manifest, data = release
+    candidate = data['components']['auth-service']
+    if change == 'version':
+        candidate['version'] = '0.2.7'
+    elif change == 'artifact':
+        candidate['artifact']['sha256'] = 'b' * 64
+    elif change == 'owner':
+        data['components']['other'] = data['components'].pop('auth-service')
+    elif change == 'line':
+        data['line'] = '0.3'
+    elif change == 'uri':
+        candidate['artifact']['uri'] = 'https://example.invalid/unverified'
+    else:
+        candidate['contract'] = 'unexpected'
     manifest.write_text(json.dumps(data))
-    with pytest.raises(ValueError): verifier.verify(manifest, contract, evidence, 'owner')
+    with pytest.raises(ValueError):
+        verifier.declared_wheel(manifest, '0.2.6')

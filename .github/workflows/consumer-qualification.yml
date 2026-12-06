@@ -29,6 +29,17 @@ jobs:
           UV_PYTHON_INSTALL_DIR="$QUALIFICATION_VENV-python"
           RELEASE_ARTIFACT_DIR="$RELEASE_ARTIFACT_DIR"
           TEST_EVIDENCE_DIR="$TEST_EVIDENCE_DIR" bash scripts/check-package.sh --fixtures
+      - name: Verify the container installs the qualified Auth wheel
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="auth-service:wheel-check-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker image rm "$image" >/dev/null 2>&1 || true' EXIT
+          wheels=("$RELEASE_ARTIFACT_DIR"/auth_service-*.whl)
+          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
+          bash scripts/anonymous-command.sh docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$image" .
+          python3 scripts/inspect_release_wheel.py "${wheels[0]}" --image "$image"
       - name: Qualify standalone container with disposable issuer and database
         if: github.event_name == 'workflow_dispatch'
         run: |

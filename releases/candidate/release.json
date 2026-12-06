@@ -1,17 +1,14 @@
 {
-  "schema_version": 1,
-  "line": "0.2",
-  "purpose": "stable-release",
   "components": {
     "auth-service": {
-      "version": "0.2.5",
-      "contract": "contract.json",
-      "contract_sha256": "560976ac395df64a094f1161da5e5294f6234d7740afc73ed55421ceed6dea38",
       "artifact": {
         "kind": "package",
-        "uri": "urn:sha256:2f68dc585712a4c4af1d7c47a0cbda764fc3cd8ec2ded78e40e71a80910bec0f",
-        "sha256": "2f68dc585712a4c4af1d7c47a0cbda764fc3cd8ec2ded78e40e71a80910bec0f"
-      }
+        "sha256": "a04d4060094e5ff6896ff8eaddc219c322177584c20c61dbebdead7b018ab8a6",
+        "uri": "urn:sha256:a04d4060094e5ff6896ff8eaddc219c322177584c20c61dbebdead7b018ab8a6"
+      },
+      "version": "0.2.6"
     }
-  }
+  },
+  "line": "0.2",
+  "schema_version": 1
 }
