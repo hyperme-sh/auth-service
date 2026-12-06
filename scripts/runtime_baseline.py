@@ -74,9 +74,13 @@ def prior_release(releases, target):
     require(version(latest["tag_name"]) <= wanted, "Version is older than the most recent stable release")
     previous = [release for release in releases if version(release["tag_name"]) < wanted]
     baseline = max(previous, key=lambda release: version(release["tag_name"]), default=None)
-    if baseline is not None and version(baseline["tag_name"])[0] == wanted[0]:
-        return baseline
-    return None
+    if baseline is None:
+        return None
+    previous_version = version(baseline["tag_name"])
+    # Auth v0.3.0 is the approved end of the 0.2 API.
+    if wanted == (0, 3, 0) and previous_version[:2] == (0, 2):
+        return None
+    return baseline if previous_version[0] == wanted[0] else None
 
 
 def baseline(repository, tag, revision, digest):

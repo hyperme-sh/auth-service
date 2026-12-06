@@ -3,12 +3,12 @@
     "auth-service": {
       "artifact": {
         "kind": "package",
-        "sha256": "a04d4060094e5ff6896ff8eaddc219c322177584c20c61dbebdead7b018ab8a6",
-        "uri": "urn:sha256:a04d4060094e5ff6896ff8eaddc219c322177584c20c61dbebdead7b018ab8a6"
+        "sha256": "66e1f1dfccdd9a77832f7ab1b0abb6c4d6837d448ffa166c3da4bdca9279a53a",
+        "uri": "urn:sha256:66e1f1dfccdd9a77832f7ab1b0abb6c4d6837d448ffa166c3da4bdca9279a53a"
       },
-      "version": "0.2.6"
+      "version": "0.3.0"
     }
   },
-  "line": "0.2",
+  "line": "0.3",
   "schema_version": 1
 }

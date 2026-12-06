@@ -9,6 +9,8 @@ checks that the digest from that exact run matches the version declaration.
 When a previous stable OCI tag exists on the same major line, the owner checks
 OpenAPI compatibility and confirms the previous manifest and source revision.
 An existing stable version can only be retried with the same qualified image.
+Auth v0.3.0 retires the 0.2 API and establishes its own OpenAPI baseline.
+Subsequent releases in the 0.3 line compare against that baseline.
 
 Consumers admit published version tags in their own release workflows.
 
