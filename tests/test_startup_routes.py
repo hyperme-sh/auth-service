@@ -2,11 +2,13 @@
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock
+from uuid import UUID, uuid4
 import httpx
 import pytest
 import respx
-from auth_service import deps, startup_identity
+from auth_service import deps, operator_binding, routes, startup_identity
 from auth_service._startup_contract import fingerprint
+from auth_service.tenant_switch import TenantSwitchGrant
 
 
 @pytest.fixture
@@ -48,13 +50,33 @@ async def test_startup_login_cannot_bind_and_wrong_subject_is_refused(app,http_c
     finally:app.dependency_overrides.pop(deps.get_access_token_claims,None)
 
 
-async def test_startup_disables_historical_tenant_promotion(app,http_client,startup_config,monkeypatch):
-    async def claims():return {'sub':'configured','email':startup_config['owner']['profile']['email']}
-    app.dependency_overrides[deps.get_access_token_claims]=claims
+@pytest.mark.parametrize(
+    ("mode", "status"),
+    [("bound", 403), ("unrelated", 200), ("missing-binding", 403), ("explicit-generation", 403)],
+)
+async def test_startup_tenant_session_requirement(app, http_client, startup_config, monkeypatch, mode, status):
+    monkeypatch.delenv("AUTH_SCOPE_GENERATION", raising=False)
+    if mode == "missing-binding":
+        monkeypatch.delenv("STARTUP_IDENTITY_CONFIG_FILE")
+    if mode == "explicit-generation":
+        monkeypatch.setenv("AUTH_SCOPE_GENERATION", "local-v1")
+    tenant = UUID(startup_config["owner"]["tenant_id"]) if mode == "bound" else uuid4()
+    membership = AsyncMock(return_value=TenantSwitchGrant(role_name="member"))
+    monkeypatch.setattr(routes, "authorize_tenant_switch", membership)
+    monkeypatch.setattr(operator_binding, "provision", AsyncMock())
+    app.dependency_overrides[deps.get_access_token_claims] = lambda: {
+        "sub": "configured", "email": startup_config["owner"]["profile"]["email"],
+    }
     try:
-        response=await http_client.post('/auth/switch-tenant',json={'tenant_id':startup_config['owner']['tenant_id']})
-        assert response.status_code==403
-    finally:app.dependency_overrides.pop(deps.get_access_token_claims,None)
+        response = await http_client.post("/auth/switch-tenant", json={"tenant_id": str(tenant)})
+        assert response.status_code == status, response.text
+        if status == 200:
+            assert membership.await_args.args[1] == tenant
+            assert response.json()["access_token"]
+        else:
+            membership.assert_not_awaited()
+    finally:
+        app.dependency_overrides.pop(deps.get_access_token_claims, None)
 
 
 def test_startup_scope_seal_comes_from_private_mapping(startup_config,monkeypatch):

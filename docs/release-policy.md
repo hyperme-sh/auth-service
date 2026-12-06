@@ -1,15 +1,14 @@
 # Release compatibility
 
 The owner stable runtime workflow binds an existing authorized version tag to its
-source revision, the candidate contract hash, a successful tag version check,
-and successful main-image qualification at that revision.
-Before publication the owner checks the tagged package contract against the
-files installed in the qualified image. This includes the first release of a
-major line. When a previous stable OCI tag exists on the same major line, the
-owner checks the OpenAPI contract against that image and confirms its manifest
-and source revision. Patches also compare the installed package contracts, so
-handlers missing from OpenAPI remain covered. An existing stable version can
-only be retried with the same qualified image.
+source revision, the whole-wheel SHA-256, a successful tag version check, and
+successful main-image qualification at that revision. Main qualification checks
+that the installed Auth package matches the tested wheel. Stable publication
+checks that the digest from that exact run matches the version declaration.
+
+When a previous stable OCI tag exists on the same major line, the owner checks
+OpenAPI compatibility and confirms the previous manifest and source revision.
+An existing stable version can only be retried with the same qualified image.
 
 Consumers admit published version tags in their own release workflows.
 

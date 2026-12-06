@@ -1,37 +1,33 @@
-"""Bind a declared release candidate to the artifact built by package CI."""
+"""Check a release declaration against one qualified Auth wheel."""
 import argparse
-import hashlib
 import json
-from pathlib import Path
+import re
+import sys
 
 
-def verify(manifest, contract, evidence, owner):
-    manifest, contract, evidence = map(Path, (manifest, contract, evidence))
-    bundle = json.loads(manifest.read_text())
-    built = json.loads(evidence.read_text())
-    def require(condition, message):
-        if not condition:
-            raise ValueError(message)
-    require(bundle.get('schema_version') == 1, 'Unsupported candidate schema')
-    require(set(bundle.get('components', {})) == {owner}, 'Wrong candidate component')
+def declared_wheel(bundle, version):
+    owner = 'auth-service'
+    if (
+        bundle.get('schema_version') != 1
+        or set(bundle.get('components', {})) != {owner}
+        or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
+        or bundle.get('line') != version.rsplit('.', 1)[0]
+    ):
+        raise ValueError('Invalid Auth release component or line')
     candidate = bundle['components'][owner]
-    require(candidate['version'] == built['version'], 'Candidate version differs from built wheel')
-    require(bundle['line'] == built['version'].rsplit('.', 1)[0], 'Candidate line differs from built wheel')
+    if set(candidate) != {'version', 'artifact'} or candidate['version'] != version:
+        raise ValueError('Candidate must contain the exact version and whole-wheel identity')
     artifact = candidate['artifact']
-    require(artifact['kind'] == 'package' and artifact['sha256'] == built['wheel_sha256'], 'Candidate artifact differs from built wheel')
-    require(artifact['uri'] == 'urn:sha256:' + built['wheel_sha256'], 'Candidate must identify exact built bytes by digest')
-    expected = (manifest.parent / candidate['contract']).resolve()
-    require(expected.is_relative_to(manifest.parent.resolve()), 'Candidate contract escapes its bundle')
-    actual = contract.read_bytes()
-    require(expected.read_bytes() == actual, 'Candidate contract differs from built wheel export')
-    digest = hashlib.sha256(actual).hexdigest()
-    require(candidate['contract_sha256'] == digest == built['contract_sha256'], 'Candidate contract digest mismatch')
+    digest = artifact.get('sha256', '')
+    if not re.fullmatch(r'[a-f0-9]{64}', digest) or artifact != {
+        'kind': 'package', 'sha256': digest, 'uri': 'urn:sha256:' + digest,
+    }:
+        raise ValueError('Candidate artifact must identify one exact wheel by digest')
+    return digest
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ['manifest', 'contract', 'evidence', 'owner']:
-        parser.add_argument(name)
+    parser.add_argument('version')
     args = parser.parse_args()
-    verify(args.manifest, args.contract, args.evidence, args.owner)
-    print('Candidate matches the exact built wheel and exported contract')
+    print(declared_wheel(json.load(sys.stdin), args.version))

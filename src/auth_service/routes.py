@@ -216,7 +216,7 @@ async def auth_switch_tenant(
 ) -> TokenBundleResponse:
     from auth_service.startup_identity import requires_scoped_session
 
-    if requires_scoped_session():
+    if requires_scoped_session(body.tenant_id):
         raise HTTPException(403,"Use the explicit scoped-session endpoint",headers={"Cache-Control":"no-store"})
     raw = request.headers.get("X-Tenant-ID")
     if raw:
