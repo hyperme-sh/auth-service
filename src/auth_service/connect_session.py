@@ -279,7 +279,7 @@ async def session_context(request: Request, *, verification=False):
         else:
             from auth_service.startup_identity import requires_scoped_session
 
-            if requires_scoped_session():
+            if requires_scoped_session(tid):
                 raise SessionDenied()
             facts['member_id'] = await current_member(tid, facts['subject'])
         if verification:

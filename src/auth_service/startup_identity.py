@@ -21,8 +21,17 @@ def configuration():
     return load(Path(os.environ.get('STARTUP_IDENTITY_CONFIG_FILE', '')))
 
 
-def requires_scoped_session():
-    return bool(os.environ.get('AUTH_SCOPE_GENERATION')) or enabled()
+def requires_scoped_session(tenant_id: uuid.UUID) -> bool:
+    if os.environ.get('AUTH_SCOPE_GENERATION'):
+        return True
+    if not enabled():
+        return False
+    try:
+        owner_tenant = configuration()['owner']['tenant_id']
+    except (OSError, ValueError):
+        # An unreadable binding cannot establish which tenant may use the old flow.
+        return True
+    return str(tenant_id) == owner_tenant
 
 
 async def owner(operation, config, **payload):

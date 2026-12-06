@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 from api.infrastructure.security.tenant_session_jwt import try_decode_tenant_session_jwt
-from auth_service import deps, connect_session as context
+from auth_service import deps, connect_session as context, startup_identity
 from auth_service.scoped_session import current_scope, ScopeUnavailable
 from starlette.requests import Request
 
@@ -115,11 +115,14 @@ async def test_missing_or_conflicting_client_cannot_reach_scope_owner(app,http_c
     finally:app.dependency_overrides.pop(deps.get_access_token_claims,None)
 
 
-@pytest.mark.parametrize('verification',[False,True])
-async def test_startup_mode_refuses_older_unscoped_context(monkeypatch,verification):
+@pytest.mark.parametrize("verification", [False, True])
+@pytest.mark.parametrize(("bound", "status"), [(True, 403), (False, 200)])
+async def test_unscoped_context_is_refused_only_for_startup_tenant(monkeypatch, verification, bound, status):
     monkeypatch.delenv('AUTH_SCOPE_GENERATION',raising=False)
     monkeypatch.setenv('STARTUP_IDENTITY_ENABLED','1')
     subject='startup-subject';tid=str(uuid.uuid4());now=int(time.time())
+    bound_tenant = tid if bound else str(uuid.uuid4())
+    monkeypatch.setattr(startup_identity, "configuration", lambda: {"owner": {"tenant_id": bound_tenant}})
     tenant={'sub':subject,'tenant_id':tid,'spanopticon_auth':'tenant_session','azp':'controlplane-frontend'}
     origin={'iss':context.settings.keycloak_issuer.rstrip('/'),'sub':subject,'azp':'controlplane-frontend',
             'sid':'startup-session','exp':now+300,'iat':now,'auth_time':now,'acr':'1','amr':['pwd']}
@@ -130,5 +133,8 @@ async def test_startup_mode_refuses_older_unscoped_context(monkeypatch,verificat
     fallback=AsyncMock(return_value='member');monkeypatch.setattr(context,'current_member',fallback)
     request=Request({'type':'http','headers':[(b'authorization',b'Bearer old-tenant'),(b'x-tenant-id',tid.encode()),(b'x-auth-session-token',b'local-browser')]})
     response=await context.session_context(request,verification=verification)
-    assert response.status_code==403
-    fallback.assert_not_called()
+    assert response.status_code == status
+    if bound:
+        fallback.assert_not_awaited()
+    else:
+        fallback.assert_awaited_once_with(uuid.UUID(tid), subject)
