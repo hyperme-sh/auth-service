@@ -50,9 +50,9 @@ def test_invalid_inventory_or_identity_rejected(tmp_path,change):
 
 
 def test_wheel_inspection_reports_only_version_and_digest(tmp_path):
-    path = wheel(tmp_path)
-    result = subprocess.check_output([sys.executable, spec.origin, str(path)])
-    assert json.loads(result) == exporter.snapshot(path.read_bytes())
+    raw = wheel(tmp_path).read_bytes()
+    result = subprocess.check_output([sys.executable, spec.origin], input=raw)
+    assert json.loads(result) == exporter.snapshot(raw)
 
 
 def test_runtime_comparison_passes_wheel_to_isolated_container(tmp_path, monkeypatch):
@@ -63,9 +63,17 @@ def test_runtime_comparison_passes_wheel_to_isolated_container(tmp_path, monkeyp
         calls.append((command, kwargs))
 
     monkeypatch.setattr(exporter.subprocess, 'run', run)
-    assert exporter.verify_installation('candidate:ci', raw) == exporter.snapshot(raw)
+    image = 'auth-service:wheel-check-1234-1'
+    assert exporter.verify_installation(image, raw) == exporter.snapshot(raw)
     [(command, kwargs)] = calls
     assert command[:9] == ['docker', 'run', '--pull=never', '--rm', '-i', '--network', 'none',
                            '--read-only', '--cap-drop']
-    assert 'candidate:ci' in command
+    assert command[command.index('--entrypoint') + 2:][:2] == ['--', image]
     assert kwargs == {'input': raw, 'check': True, 'timeout': 60}
+
+
+
+@pytest.mark.parametrize('image', ['--privileged', '-v/host', 'unknown:tag', 'auth-service:wheel-check-0-0'])
+def test_unknown_image_or_option_is_refused(image):
+    with pytest.raises(ValueError, match='CI-owned Auth image tag'):
+        exporter.verify_installation(image, b'')

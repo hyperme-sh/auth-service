@@ -39,7 +39,7 @@ jobs:
           wheels=("$RELEASE_ARTIFACT_DIR"/auth_service-*.whl)
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
           bash scripts/anonymous-command.sh docker build --build-arg GIT_SHA="$GITHUB_SHA" -t "$image" .
-          python3 scripts/inspect_release_wheel.py "${wheels[0]}" --image "$image"
+          python3 scripts/inspect_release_wheel.py --image "$image" < "${wheels[0]}"
       - name: Qualify standalone container with disposable issuer and database
         if: github.event_name == 'workflow_dispatch'
         run: |

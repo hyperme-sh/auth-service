@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           wheels=("$RELEASE_ARTIFACT_DIR"/auth_service-*.whl)
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
-          identity=$(python3 scripts/inspect_release_wheel.py "${wheels[0]}" --image "$QUALIFIED_IMAGE")
+          identity=$(python3 scripts/inspect_release_wheel.py --image "$QUALIFIED_IMAGE" < "${wheels[0]}")
           jq -er '"qualified-auth-wheel " + .version + " " + .wheel_sha256' <<< "$identity"
       - name: Publish qualified current main to moving TEST
         env:

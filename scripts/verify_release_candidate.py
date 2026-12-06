@@ -1,12 +1,12 @@
 """Check a release declaration against one qualified Auth wheel."""
 import argparse
 import json
-from pathlib import Path
 import re
+import sys
 
 
-def declared_wheel(manifest, version, owner='auth-service'):
-    bundle = json.loads(Path(manifest).read_text())
+def declared_wheel(bundle, version):
+    owner = 'auth-service'
     if (
         bundle.get('schema_version') != 1
         or set(bundle.get('components', {})) != {owner}
@@ -28,14 +28,6 @@ def declared_wheel(manifest, version, owner='auth-service'):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('manifest', type=Path)
     parser.add_argument('version')
-    parser.add_argument('--wheel', type=Path)
     args = parser.parse_args()
-    digest = declared_wheel(args.manifest, args.version)
-    if args.wheel:
-        from inspect_release_wheel import snapshot
-
-        if snapshot(args.wheel.read_bytes()) != {'version': args.version, 'wheel_sha256': digest}:
-            raise SystemExit('Qualified wheel differs from the declared release')
-    print(digest)
+    print(declared_wheel(json.load(sys.stdin), args.version))

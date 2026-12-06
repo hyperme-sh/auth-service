@@ -43,11 +43,9 @@ jobs:
           [[ "$QUALIFICATION_RUN" =~ ^[1-9][0-9]*$ ]]
           tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
           [[ "$tag_sha" =~ ^[a-f0-9]{40}$ ]]
-          declaration=$(mktemp "$RUNNER_TEMP/auth-release.XXXXXXXX")
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$GITHUB_REPOSITORY/contents/releases/candidate/release.json?ref=$tag_sha" > "$declaration"
-          wheel_digest=$(python3 scripts/verify_release_candidate.py "$declaration" "${VERSION#v}")
-          rm -f -- "$declaration"
+          wheel_digest=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/releases/candidate/release.json?ref=$tag_sha" |
+            python3 scripts/verify_release_candidate.py "${VERSION#v}")
 
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/version-policy.yml/runs" \
             -f event=push -f branch="$VERSION" -f head_sha="$tag_sha" --paginate --slurp |

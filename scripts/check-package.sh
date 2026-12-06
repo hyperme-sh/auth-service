@@ -49,7 +49,7 @@ uv build --out-dir "$scratch/dist"
 uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/dist"
 uv run --frozen "${run_options[@]}" pytest -q tests_tools
 source_wheels=("$scratch"/dist/*.whl)
-python3 scripts/inspect_release_wheel.py "${source_wheels[0]}" > "$scratch/first-wheel.json"
+python3 scripts/inspect_release_wheel.py < "${source_wheels[0]}" > "$scratch/first-wheel.json"
 # Development builds export their own artifact contract. Historical candidate
 # manifests describe different bytes and remain unchanged; exact candidate
 # verification is an explicit release operation, not a development prerequisite.
@@ -89,7 +89,7 @@ PY
 uv build --wheel "$scratch"/sdist/* --out-dir "$scratch/rebuilt"
 uv run --frozen "${run_options[@]}" python scripts/verify_wheel.py "$scratch/rebuilt"
 rebuilt_wheels=("$scratch"/rebuilt/*.whl)
-python3 scripts/inspect_release_wheel.py "${rebuilt_wheels[0]}" > "$scratch/rebuilt-wheel.json"
+python3 scripts/inspect_release_wheel.py < "${rebuilt_wheels[0]}" > "$scratch/rebuilt-wheel.json"
 cmp "$scratch/first-wheel.json" "$scratch/rebuilt-wheel.json"
 if (( ${#fixture_wheels[@]} )); then
   uv pip install --no-config --python "$scratch/venv/bin/python" --no-deps --reinstall "$scratch"/rebuilt/*.whl

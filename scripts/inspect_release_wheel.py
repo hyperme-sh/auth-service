@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import subprocess
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 import re
 import sys
 import zipfile
@@ -39,6 +39,11 @@ def snapshot(raw):
 
 
 def verify_installation(image, raw):
+    if not re.fullmatch(
+        r'(?:ghcr\.io/hyperme-sh/auth-service/runtime:preparation|auth-service:wheel-check)-[1-9][0-9]*-[1-9][0-9]*',
+        image,
+    ):
+        raise ValueError('Expected the exact CI-owned Auth image tag')
     # Compare bytes in an isolated container and keep only the whole-wheel digest.
     code = """
 import importlib.metadata
@@ -66,16 +71,15 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as wheel:
     subprocess.run([
         'docker', 'run', '--pull=never', '--rm', '-i', '--network', 'none', '--read-only',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--entrypoint',
-        '/app/.venv/bin/python', image, '-I', '-B', '-c', code, details['version'],
+        '/app/.venv/bin/python', '--', image, '-I', '-B', '-c', code, details['version'],
     ], input=raw, check=True, timeout=60)
     return details
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('wheel', type=Path)
     parser.add_argument('--image')
     args = parser.parse_args()
-    raw = args.wheel.read_bytes()
+    raw = sys.stdin.buffer.read()
     details = verify_installation(args.image, raw) if args.image else snapshot(raw)
     print(json.dumps(details, sort_keys=True))
