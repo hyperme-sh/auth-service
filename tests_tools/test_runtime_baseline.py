@@ -21,6 +21,14 @@ class StableBaselineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "older than"):
             policy.prior_release([{"tag_name": "v0.2.0"}], "v0.1.9")
 
+    def test_auth_030_starts_a_new_api_contract(self):
+        old_api = {"tag_name": "v0.2.4"}
+        first_030_release = {"tag_name": "v0.3.0"}
+        self.assertIsNone(policy.prior_release([old_api], "v0.3.0"))
+        self.assertEqual(policy.prior_release([old_api], "v0.2.6"), old_api)
+        self.assertEqual(policy.prior_release([first_030_release, old_api], "v0.3.1"), first_030_release)
+        self.assertEqual(policy.prior_release([first_030_release], "v0.4.0"), first_030_release)
+
     def test_oci_inventory_does_not_depend_on_github_releases(self):
         digest = "sha256:" + "a" * 64
         records = [{"name": digest, "metadata": {"container": {"tags": ["test", "v0.1.1"]}}}]
