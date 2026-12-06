@@ -6,11 +6,11 @@ successful main-image qualification at that revision. Main qualification checks
 that the installed Auth package matches the tested wheel. Stable publication
 checks that the digest from that exact run matches the version declaration.
 
-When a previous stable OCI tag exists on the same major line, the owner checks
-OpenAPI compatibility and confirms the previous manifest and source revision.
+When a previous stable OCI tag exists in the same major and minor version
+line, the owner checks OpenAPI compatibility and confirms the previous manifest
+and source revision. The first release in each minor line establishes that
+line's OpenAPI baseline. Auth v0.3.0 retired the 0.2 API.
 An existing stable version can only be retried with the same qualified image.
-Auth v0.3.0 retires the 0.2 API and establishes its own OpenAPI baseline.
-Subsequent releases in the 0.3 line compare against that baseline.
 
 Consumers admit published version tags in their own release workflows.
 
