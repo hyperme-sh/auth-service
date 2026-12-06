@@ -1,6 +1,6 @@
 # auth-service
 
-HTTP authentication service for the Hypermesh control plane. It is the relying party in front of a Keycloak realm: it starts login, exchanges authorization codes, checks access tokens, and mints short-lived tenant and host-setup sessions. The installable package is `auth-service` 0.2.5. Runtime code is `src/auth_service`. The application factory is `auth_service.app.create_app`. The process entrypoint is `python -m auth_service.main`.
+HTTP authentication service for the Hypermesh control plane. It is the relying party in front of a Keycloak realm: it starts login, exchanges authorization codes, checks access tokens, and mints short-lived tenant and host-setup sessions. The installable package is `auth-service` 0.2.6. Runtime code is `src/auth_service`. The application factory is `auth_service.app.create_app`. The process entrypoint is `python -m auth_service.main`.
 
 ## Why
 
