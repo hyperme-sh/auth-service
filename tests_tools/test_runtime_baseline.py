@@ -21,13 +21,24 @@ class StableBaselineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "older than"):
             policy.prior_release([{"tag_name": "v0.2.0"}], "v0.1.9")
 
-    def test_auth_030_starts_a_new_api_contract(self):
-        old_api = {"tag_name": "v0.2.4"}
-        first_030_release = {"tag_name": "v0.3.0"}
-        self.assertIsNone(policy.prior_release([old_api], "v0.3.0"))
-        self.assertEqual(policy.prior_release([old_api], "v0.2.6"), old_api)
-        self.assertEqual(policy.prior_release([first_030_release, old_api], "v0.3.1"), first_030_release)
-        self.assertEqual(policy.prior_release([first_030_release], "v0.4.0"), first_030_release)
+    def test_new_minor_lines_have_no_prior_api_contract(self):
+        for previous, target in [
+            ("v0.2.4", "v0.3.0"),
+            ("v0.3.0", "v0.4.0"),
+            ("v0.3.9", "v0.4.2"),
+            ("v1.0.1", "v1.1.0"),
+        ]:
+            with self.subTest(previous=previous, target=target):
+                self.assertIsNone(policy.prior_release([{"tag_name": previous}], target))
+
+    def test_patch_compares_against_latest_release_in_its_minor_line(self):
+        older_line = {"tag_name": "v0.2.9"}
+        older_patch = {"tag_name": "v0.3.0"}
+        latest_patch = {"tag_name": "v0.3.2"}
+        self.assertEqual(
+            policy.prior_release([latest_patch, older_line, older_patch], "v0.3.3"),
+            latest_patch,
+        )
 
     def test_oci_inventory_does_not_depend_on_github_releases(self):
         digest = "sha256:" + "a" * 64

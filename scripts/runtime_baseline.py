@@ -76,11 +76,7 @@ def prior_release(releases, target):
     baseline = max(previous, key=lambda release: version(release["tag_name"]), default=None)
     if baseline is None:
         return None
-    previous_version = version(baseline["tag_name"])
-    # Auth v0.3.0 is the approved end of the 0.2 API.
-    if wanted == (0, 3, 0) and previous_version[:2] == (0, 2):
-        return None
-    return baseline if previous_version[0] == wanted[0] else None
+    return baseline if version(baseline["tag_name"])[:2] == wanted[:2] else None
 
 
 def baseline(repository, tag, revision, digest):
