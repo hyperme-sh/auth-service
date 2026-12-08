@@ -12,6 +12,7 @@ from controlplane_identity.account_lifecycle import require_open_account
 
 from auth_service._startup_contract import InvalidBinding, fields, identifier, sea_key, unique_object
 from auth_service.claims import mfa_satisfied
+from auth_service.keycloak_oidc import introspect_access_token
 from auth_service.session_membership import authorize_session_member
 
 ISSUER = 'https://auth.test.hyperme.sh/realms/controlplane'
@@ -62,6 +63,10 @@ async def resolve(token):
     claims = await asyncio.to_thread(verified_bearer, token)
     if claims['sub'] != subject:
         raise InvalidBinding()
+    if settings.auth_token_validation_mode == "introspection":
+        status = await introspect_access_token(token)
+        if status.get("active") is not True:
+            raise InvalidBinding()
     member = await authorize_session_member(subject, UUID(TENANT))
     if member is None or claims['exp'] <= time() or binding() != (mapping, digest):
         raise InvalidBinding()

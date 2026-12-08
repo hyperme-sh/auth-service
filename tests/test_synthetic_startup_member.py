@@ -33,3 +33,19 @@ def test_resolution_refuses_another_subject_before_membership(monkeypatch):
     with pytest.raises(synthetic.InvalidBinding):
         asyncio.run(synthetic.resolve('fixture-token'))
     authorize.assert_not_called()
+
+
+def test_introspection_mode_refuses_inactive_token_before_membership(monkeypatch):
+    monkeypatch.setattr(synthetic, 'settings', SimpleNamespace(auth_token_validation_mode='introspection'))
+    monkeypatch.setattr(synthetic, 'binding', lambda: ({'broker': {'subject': 'fixture-subject'}}, 'a' * 64))
+    monkeypatch.setattr(synthetic, 'verified_bearer', lambda _: {'sub': 'fixture-subject'})
+    introspect = AsyncMock(return_value={'active': False})
+    authorize = AsyncMock()
+    monkeypatch.setattr(synthetic, 'introspect_access_token', introspect)
+    monkeypatch.setattr(synthetic, 'authorize_session_member', authorize)
+
+    with pytest.raises(synthetic.InvalidBinding):
+        asyncio.run(synthetic.resolve('fixture-token'))
+
+    introspect.assert_awaited_once_with('fixture-token')
+    authorize.assert_not_called()
