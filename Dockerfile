@@ -5,7 +5,9 @@ WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
 COPY pyproject.toml uv.lock LICENSE NOTICE README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable --python /usr/local/bin/python \
+COPY scripts/locked-wheel-packages.py /tmp/locked-wheel-packages.py
+RUN wheel_packages="$(python /tmp/locked-wheel-packages.py)" \
+    && UV_NO_BUILD_PACKAGE="$wheel_packages" uv sync --frozen --no-dev --no-editable --python /usr/local/bin/python \
     && /app/.venv/bin/python -c 'import auth_service.app'
 
 COPY .github/workflows/third-party-notices/ /opt/legal-supplements/

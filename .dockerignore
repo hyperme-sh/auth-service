@@ -14,4 +14,5 @@ src/**/*.pyc
 !.github/workflows/third-party-notices/
 !.github/workflows/third-party-notices/**
 !scripts/
+!scripts/locked-wheel-packages.py
 !scripts/prepare_notices.py
