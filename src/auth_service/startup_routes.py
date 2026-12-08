@@ -2,12 +2,14 @@
 import hmac
 import os
 import httpx
-from jwt import InvalidTokenError
-from fastapi import APIRouter, Depends, HTTPException, Request
+from jwt import InvalidTokenError, PyJWKClientError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from auth_service import startup_identity as identity
 from auth_service._startup_contract import fingerprint
-from auth_service.deps import get_access_token_claims
+from auth_service.deps import bearer_access_token, get_access_token_claims
+from auth_service import synthetic_startup_member
+from auth_service.session_membership import MemberAuthorityUnavailable
 
 router = APIRouter(prefix='/startup')
 
@@ -36,6 +38,20 @@ async def resolve(claims: dict = Depends(get_access_token_claims)):
         return await identity.resolve(identity.configuration(),claims)
     except (ValueError,OSError,httpx.HTTPError,InvalidTokenError):
         raise HTTPException(403,'Configured startup identity is not available for this login') from None
+
+
+
+@router.get('/identity/synthetic-member', include_in_schema=False)
+async def resolve_synthetic_member(response: Response, token: str = Depends(bearer_access_token)):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        return await synthetic_startup_member.resolve(token)
+    except MemberAuthorityUnavailable:
+        raise HTTPException(503, 'Synthetic member authority unavailable',
+                            headers={'Cache-Control': 'no-store'}) from None
+    except (ValueError, OSError, InvalidTokenError, PyJWKClientError):
+        raise HTTPException(403, 'Synthetic member binding refused',
+                            headers={'Cache-Control': 'no-store'}) from None
 
 
 @router.post('/status')

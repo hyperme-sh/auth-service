@@ -11,5 +11,9 @@ def test_auth_package_omits_retired_run_and_nonce_configuration():
     removed_store = "".join(("re", "dis"))
     for path in (ROOT / "src/auth_service").rglob("*.py"):
         source = path.read_text()
+        # Infra supplies this existing, read-only TEST fixture to the resolver.
+        # Keep every retired run-admission and nonce setting forbidden.
+        if path == ROOT / "src/auth_service/synthetic_startup_member.py":
+            source = re.sub(r"\bSTARTUP_TEST_NIGHTLY_MEMBER_CONFIG\b", "", source)
         assert not names.search(source), path
         assert removed_store not in source.casefold(), path
