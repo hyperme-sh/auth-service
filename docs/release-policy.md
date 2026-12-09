@@ -18,3 +18,5 @@ The publisher selects the retained image by the qualification run's tag,
 verifies its recorded manifest digest, and promotes the verified snapshot.
 
 See [Releasing](releasing.md) for deployment channels and publication authority.
+
+The [historical qualification archive](https://github.com/hyperme-sh/auth-service/tree/32e83e070d61d3d07958de1149cbc392b253d1c8/releases) preserves the mapping of previously qualified wheels, source revisions and CI runs.

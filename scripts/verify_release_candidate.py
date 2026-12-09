@@ -1,33 +1,28 @@
-"""Check a release declaration against one qualified Auth wheel."""
+"""Read the verified whole-wheel identity from the qualified Auth job."""
 import argparse
-import json
 import re
 import sys
 
 
-def declared_wheel(bundle, version):
-    owner = 'auth-service'
-    if (
-        bundle.get('schema_version') != 1
-        or set(bundle.get('components', {})) != {owner}
-        or not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version)
-        or bundle.get('line') != version.rsplit('.', 1)[0]
-    ):
-        raise ValueError('Invalid Auth release component or line')
-    candidate = bundle['components'][owner]
-    if set(candidate) != {'version', 'artifact'} or candidate['version'] != version:
-        raise ValueError('Candidate must contain the exact version and whole-wheel identity')
-    artifact = candidate['artifact']
-    digest = artifact.get('sha256', '')
-    if not re.fullmatch(r'[a-f0-9]{64}', digest) or artifact != {
-        'kind': 'package', 'sha256': digest, 'uri': 'urn:sha256:' + digest,
-    }:
-        raise ValueError('Candidate artifact must identify one exact wheel by digest')
+def qualified_wheel(lines, version):
+    versions = set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) < 2 or parts[1] != "qualified-auth-wheel":
+            continue
+        if len(parts) != 4 or not re.fullmatch(r"[a-f0-9]{64}", parts[3]):
+            raise ValueError("Invalid qualified Auth wheel record")
+        versions.add((parts[2], parts[3]))
+    if len(versions) != 1:
+        raise ValueError("Expected one qualified Auth wheel")
+    actual, digest = versions.pop()
+    if actual != version:
+        raise ValueError("Qualified Auth wheel differs from the tagged package version")
     return digest
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('version')
+    parser.add_argument("version")
     args = parser.parse_args()
-    print(declared_wheel(json.load(sys.stdin), args.version))
+    print(qualified_wheel(sys.stdin, args.version))
