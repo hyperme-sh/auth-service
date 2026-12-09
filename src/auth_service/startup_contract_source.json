@@ -1,8 +1,0 @@
-{
-  "repository": "hyperme-sh/controlplane-identity",
-  "revision": "3b91eea52844866158b2ac94d35acf684cecae45",
-  "path": "src/controlplane_identity/startup.py",
-  "sha256": "a2ed119434d5d521020ffec56ee60fd03433ab958953d6b71b3f4ba615794884",
-  "normalization": "none",
-  "local_sha256": "fc19716b344eba2e4e854187456a8a95a6f3572259055dd361dbdeec7eac7a8b"
-}
