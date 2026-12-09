@@ -1,8 +1,8 @@
 {
   "repository": "hyperme-sh/controlplane-identity",
-  "revision": "158ef3d50092706c31fd92062588f122b3046b97",
+  "revision": "3b91eea52844866158b2ac94d35acf684cecae45",
   "path": "src/controlplane_identity/startup.py",
-  "sha256": "c977290cd52741c1358f0b1dab3b507029ef3d4528ae57f05d6ba4175fb93759",
+  "sha256": "a2ed119434d5d521020ffec56ee60fd03433ab958953d6b71b3f4ba615794884",
   "normalization": "none",
-  "local_sha256": "9a3cad4090d95484d49b0c466008b61007caf90e3a7a6bb54c134a36c9905c91"
+  "local_sha256": "fc19716b344eba2e4e854187456a8a95a6f3572259055dd361dbdeec7eac7a8b"
 }
