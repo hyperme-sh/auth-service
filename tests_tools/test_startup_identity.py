@@ -30,6 +30,14 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             'sub':self.person['person_id'],'login_provider':'startup-microsoft','entra_tenant_id':self.config['binding']['entra']['tenant_id'],
             'entra_object_id':self.config['binding']['entra']['object_id'],'email':self.config['owner']['profile']['email']}
 
+    def test_startup_keys_require_a_canonical_p384_public_point(self):
+        from _auth_startup_unit._startup_contract import InvalidBinding, sea_key
+        sea_key(self.config['binding']['sea_public_key'])
+        for invalid in ('axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY.T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU', 'A'*64 + '.' + 'A'*64,
+                        self.config['binding']['sea_public_key'] + '='):
+            with self.assertRaises(InvalidBinding):
+                sea_key(invalid)
+
     async def test_bind_replays_without_session_privileges(self):
         for subject in [None,self.person['person_id']]:
             person=dict(self.person,broker_subject=subject)
