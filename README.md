@@ -316,8 +316,8 @@ email does not link an attacker. The response contains no platform permission;
 ACL owns separate grants. Startup mode disables the historical tenant-switch
 promotion path; organization sessions use the current scoped authority.
 
-The Auth mapping retains the Entra format and records its source revision and
-local digest in `startup_contract_source.json`. The retired TEST member
+Auth uses the shared controlplane-identity startup validator and requires an
+Entra binding for human operator login. The retired TEST member
 provider and TEST operator bootstrap are absent from the service package.
 
 ### Token issuance transactions

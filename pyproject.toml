@@ -13,7 +13,8 @@ dependencies = [
     "controlplane-tenancy @ git+https://github.com/hyperme-sh/controlplane-tenancy.git@v0.14.0",
     "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
     "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
-    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.16.1",
+    "eth-utils>=5.0.0",
     "httpx>=0.29.0",
     "bcrypt>=4.2.0",
     "controlplane-core @ git+https://github.com/hyperme-sh/controlplane-core.git@v0.1.2",
@@ -45,3 +46,6 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
+
+[tool.uv]
+override-dependencies = ["controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.16.1"]

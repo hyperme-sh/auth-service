@@ -70,9 +70,13 @@ def verify(root):
             locked[entry['name']] = entry
     if not locked or len(records) != len(locked) or {r['distribution'] for r in records} != set(locked):
         raise ValueError('Fixture inventory differs from locked dependencies')
+    overrides = {}
     for requirement in project.get('tool', {}).get('uv', {}).get('override-dependencies', []):
         name = parse_requirement(requirement)[0]
+        if name in overrides:
+            raise ValueError("Duplicate dependency override")
         requirement_matches_lock(requirement, locked[name])
+        overrides[name] = requirement
 
     def references(requirements):
         children = set()
@@ -80,7 +84,7 @@ def verify(root):
             if 'git+' not in requirement:
                 continue
             name, _repo, _revision, _sub = parse_requirement(requirement)
-            requirement_matches_lock(requirement, locked[name])
+            requirement_matches_lock(overrides.get(name, requirement), locked[name])
             children.add(name)
         return children
 
