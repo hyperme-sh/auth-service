@@ -1,5 +1,5 @@
 FROM python:3.13-alpine AS build
-COPY --from=ghcr.io/astral-sh/uv:0.11.26 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /usr/local/bin/uv
 RUN apk add --no-cache git ca-certificates
 WORKDIR /app
 ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy
