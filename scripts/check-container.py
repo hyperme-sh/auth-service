@@ -20,7 +20,7 @@ import jwt
 
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = 'postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
-KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak@sha256:8d44614c74798322c4e07fbe0ecb15cfbb5879d69b484628555f58ade06f0d8c'
+KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
 OWNER_FIXTURE_STATE = '/run/auth-owner-fixture'
 
 
