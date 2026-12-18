@@ -130,11 +130,12 @@ def main():
             owner_bytes=verify_runtime(owner,'user_service',args.owner_wheel)
             assert http.post(owner_url+'/api/v1/internal/identity/session-member',json={'subject':subject,'tenant_id':str(tenant)}).status_code==401
             checks.append('Actual qualified user application runs with restricted historical role and rejects anonymous identity commands')
-            # Auth owns a separate schema and cannot see the historical owner tables.
+            # Use the same qualified User listener from the isolated container network.
+            internal_owner = str(httpx.URL(owner_url).copy_with(host=owner_name, port=8000))
             plane = native.plane_fixture(start, auth_image.id, identity)
             contexts={};auths={}
             for mode in ('jwt','introspection'):
-                app=start(auth_image.id,'paired-auth-'+mode+'-'+identity,environment={**common,**plane,'SERVICE_NAME':'auth-service','AUTH_TOKEN_VALIDATION_MODE':mode,'AUTH_CONNECT_INTROSPECTION_CLIENT_ID':'fixture-introspection','AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET':password,'AUTH_IDENTITY_OWNER_URL':f'http://{owner_name}:8000'},port=8000)
+                app=start(auth_image.id,'paired-auth-'+mode+'-'+identity,environment={**common,**plane,'SERVICE_NAME':'auth-service','AUTH_TOKEN_VALIDATION_MODE':mode,'AUTH_CONNECT_INTROSPECTION_CLIENT_ID':'fixture-introspection','AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET':password,'AUTH_IDENTITY_OWNER_URL':internal_owner},port=8000)
                 url=endpoint(app,8000);native.wait(lambda:http.get(url+'/api/v1/health/').status_code==200)
                 assert http.get(url+'/version').json()['git_sha']==args.auth_revision
                 auth_bytes=verify_runtime(app,'auth_service',args.auth_wheel)

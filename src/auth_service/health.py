@@ -4,7 +4,7 @@ import asyncio
 
 from fastapi import APIRouter, Request, Response
 import httpx
-from auth_service.plane_issuance import endpoint, plane_client
+from auth_service.plane_issuance import PlaneUnavailable, endpoint, plane_client
 
 LIVENESS_PATH = "/api/v1/health/live"
 READINESS_PATH = "/api/v1/health/ready"
