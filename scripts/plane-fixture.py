@@ -15,7 +15,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200 if self.path == "/api/v1/health/" else 404)
+        valid = (self.path == "/api/v1/hypermesh/internal/auth/issuances/ready"
+                 and self.headers.get("Authorization") == "Bearer " + os.environ["FIXTURE_TOKEN"])
+        self.send_response(204 if valid else 403)
         self.end_headers()
 
     def do_POST(self):

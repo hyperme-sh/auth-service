@@ -15,11 +15,16 @@ async def test_probes_skip_tenant_and_bound_plane_dependency(monkeypatch):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                  base_url="https://auth.example") as client:
         real = httpx.AsyncClient
-        for status in (200, 503):
-            transport = httpx.MockTransport(lambda request: httpx.Response(status))
+        def respond(request):
+            assert request.url == "https://plane.example/api/v1/hypermesh/internal/auth/issuances/ready"
+            assert request.headers["authorization"] == "Bearer fixture"
+            return httpx.Response(status)
+
+        for status in (204, 200, 403, 503):
+            transport = httpx.MockTransport(respond)
             monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(transport=transport, **kw))
             assert (await client.get(LIVENESS_PATH)).status_code == 200
-            assert (await client.get(READINESS_PATH)).status_code == status
+            assert (await client.get(READINESS_PATH)).status_code == (200 if status == 204 else 503)
         monkeypatch.delenv("PLANE_AUTH_ISSUANCE_TOKEN")
         assert (await client.get(READINESS_PATH)).status_code == 503
     resolve.assert_not_awaited()
