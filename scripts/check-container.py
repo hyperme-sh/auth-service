@@ -20,7 +20,7 @@ import jwt
 
 ROOT = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = 'postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428'
-KEYCLOAK_IMAGE = 'quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222'
+KEYCLOAK_IMAGE = 'ghcr.io/hyperme-sh/controlplane-keycloak:latest'
 OWNER_FIXTURE_STATE = '/run/auth-owner-fixture'
 
 
@@ -141,7 +141,7 @@ def main():
         assert provision.exit_code == 0, ('Disposable owner-role bootstrap failed: ' +
             provision.output.decode(errors='replace').replace(password, '[redacted]').replace(owner_password, '[redacted]'))
         database_url = f'postgresql+asyncpg://auth_owner:{owner_password}@{db_name}:5432/auth' 
-        issuer = start(KEYCLOAK_IMAGE, name=issuer_name, port=8080,
+        issuer = start(client.images.pull(KEYCLOAK_IMAGE).id, name=issuer_name, port=8080,
             environment={'KC_BOOTSTRAP_ADMIN_USERNAME': 'fixture-admin', 'KC_BOOTSTRAP_ADMIN_PASSWORD': password},
             command=f'start-dev --hostname=http://{issuer_name}:8080 --hostname-strict=false')
         with httpx.Client(timeout=20, trust_env=False, follow_redirects=False) as http:

@@ -94,7 +94,7 @@ def main():
             cx.exec_driver_sql('GRANT SELECT,INSERT,UPDATE,DELETE ON service_outbox,event_inbox TO user_reader')
         checks.append('Immutable historical identity policies reconciled atomically and replayed before application startup')
         issuer_name='auth-owner-issuer-'+identity
-        issuer=start(native.KEYCLOAK_IMAGE,issuer_name,environment={'KC_BOOTSTRAP_ADMIN_USERNAME':'fixture-admin','KC_BOOTSTRAP_ADMIN_PASSWORD':password},command=['start-dev','--http-port=8080'],port=8080)
+        issuer=start(client.images.pull(native.KEYCLOAK_IMAGE).id,issuer_name,environment={'KC_BOOTSTRAP_ADMIN_USERNAME':'fixture-admin','KC_BOOTSTRAP_ADMIN_PASSWORD':password},command=['start-dev','--http-port=8080'],port=8080)
         issuer_url=endpoint(issuer,8080)
         with httpx.Client(timeout=20,trust_env=False) as http:
             native.wait(lambda:http.get(issuer_url+'/realms/master/.well-known/openid-configuration').status_code==200)
