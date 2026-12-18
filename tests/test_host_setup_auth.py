@@ -22,9 +22,6 @@ CLIENT = "hypermesh-host-setup"
 
 @pytest.fixture
 def oidc(app, monkeypatch):
-    async def fake_session():
-        return object()
-    app.dependency_overrides[routes.get_db_session] = fake_session
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     validator = KeycloakJWTValidator("https://unused", "https://issuer.test", "unused")
     validator._jwks_client = SimpleNamespace(get_signing_key_from_jwt=lambda _: SimpleNamespace(key=key.public_key()))
@@ -111,7 +108,7 @@ async def test_host_membership_grant_drops_other_identity_authority(http_client,
         json={"tenant_id": str(MARKETPLACE_TENANT_ID), "held_roles": ["host"]})
     assert response.status_code == 200, response.text
     assert response.json()["granted"] == ["host"]
-    user = grant.await_args.args[1]
+    user = grant.await_args.args[0]
     assert user.sub == "owner" and user.roles == [] and user.groups == []
     assert grant.await_args.kwargs["requested"] == ["host"]
 

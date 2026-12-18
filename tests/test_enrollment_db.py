@@ -433,7 +433,7 @@ async def test_concurrent_enrollment_creates_one_tenant_role(migrated_sync_url, 
 
 
 @pytest.mark.asyncio
-async def test_new_user_enrollment_http_without_a_wallet(migrated_sync_url, seed, monkeypatch):
+async def test_new_user_enrollment_http_without_a_wallet(migrated_sync_url, seed, monkeypatch, db_session):
     from api.core import config as api_config
     from asgi_lifespan import LifespanManager
     import httpx

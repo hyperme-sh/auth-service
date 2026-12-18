@@ -60,11 +60,7 @@ async def test_unauthenticated_scope_reaches_authentication_before_database(path
     from auth_service.app import create_app
 
     monkeypatch.setattr(transaction, "is_tenancy_enabled", lambda: True)
-    monkeypatch.setattr(transaction.event, "listen", lambda *args: None)
-    session = AsyncMock()
     app = create_app()
-    app.state.session_maker = lambda: session
-    session.__aenter__.return_value = session
     tenant = str(transaction.uuid.uuid4())
     body = {"tenant_id": tenant}
     if path.endswith("scoped-session"):
@@ -73,6 +69,4 @@ async def test_unauthenticated_scope_reaches_authentication_before_database(path
                                  base_url="http://auth-service") as client:
         response = await client.post(path, json=body)
     assert response.status_code == 401
-    session.execute.assert_not_awaited()
-    session.rollback.assert_awaited_once()
-    session.commit.assert_not_awaited()
+    assert not hasattr(app.state, "session_maker")

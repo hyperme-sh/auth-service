@@ -20,8 +20,6 @@ COPY --from=build /app/.venv /app/.venv
 COPY --from=build /opt/notices /usr/share/doc/auth-service/third-party
 COPY LICENSE NOTICE /usr/share/doc/auth-service/
 # Migrations are image-local owner resources, intentionally absent from wheels.
-COPY src/auth_service/migrations /app/.venv/lib/python3.13/site-packages/auth_service/migrations
-COPY src/auth_service/migrate.py /app/.venv/lib/python3.13/site-packages/auth_service/migrate.py
 ARG GIT_SHA=unknown
 ARG BUILT_AT=unknown
 ENV PATH=/app/.venv/bin:$PATH GIT_SHA=${GIT_SHA} BUILT_AT=${BUILT_AT} \

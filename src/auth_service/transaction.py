@@ -1,4 +1,4 @@
-"""Give handlers a request session and scope its first database operation."""
+"""Commit one Plane issuance before releasing a successful response."""
 import os
 import uuid
 
@@ -6,17 +6,16 @@ import httpx
 
 from auth_service.health import PROBE_PATHS
 
-from api.infrastructure.persistence.db_session import reset_db_session, set_db_session
 from api.interfaces.middlewares.database_middleware import get_tenant_host
 from controlplane_api.utils import get_logger, is_tenancy_enabled
-from sqlalchemy import event, text
+from auth_service.outbox import pending
+from auth_service.plane_issuance import Issuance, PlaneUnavailable
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 logger = get_logger(__name__)
 HEALTH_PATHS = {"/api/v1/health", "/api/v1/health/"}
 EXPLICIT_TENANT_PATHS = {"/auth/scoped-session", "/auth/network-session", "/auth/enrollment/marketplace"}
-SET_TENANT = text("SELECT set_config('app.current_tenant_id', :tenant, true)")
 
 
 class TenantOwnerUnavailable(Exception):
@@ -67,33 +66,18 @@ class AuthTransactionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.url.path in PROBE_PATHS and request.method == "GET":
             return await call_next(request)
-        async with request.app.state.session_maker() as session:
-            token = set_db_session(session)
-            tenant = None
-
-            def scope_transaction(_session, transaction, connection):
-                if not transaction.nested:
-                    connection.execute(SET_TENANT, {"tenant": str(tenant) if tenant else ""})
-
-            event.listen(session.sync_session, "after_begin", scope_transaction)
-            try:
-                tenant = await resolve_tenant(request)
-                request.state.tenant_id = tenant
-                if request.url.path in HEALTH_PATHS:
-                    # Readiness still checks the owner database through this pool.
-                    await session.connection()
-                response = await call_next(request)
-                if response.status_code >= 400:
-                    await session.rollback()
-                else:
-                    await session.commit()
-                return response
-            except TenantOwnerUnavailable:
-                await session.rollback()
-                logger.warning("Configured tenant owner lookup unavailable")
-                return JSONResponse({"detail": "Tenant owner unavailable"}, status_code=503)
-            except Exception:
-                await session.rollback()
-                raise
-            finally:
-                reset_db_session(token)
+        batch = Issuance()
+        token = pending.set(batch)
+        try:
+            request.state.tenant_id = await resolve_tenant(request)
+            response = await call_next(request)
+            if response.status_code < 400:
+                await batch.commit()
+            return response
+        except TenantOwnerUnavailable:
+            return JSONResponse({"detail": "Tenant owner unavailable"}, status_code=503)
+        except PlaneUnavailable:
+            return JSONResponse({"detail": "Issuance unavailable"}, status_code=503,
+                                headers={"Cache-Control": "no-store"})
+        finally:
+            pending.reset(token)

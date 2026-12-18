@@ -3,8 +3,8 @@
 import asyncio
 
 from fastapi import APIRouter, Request, Response
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+import httpx
+from auth_service.plane_issuance import PlaneUnavailable, endpoint, plane_client
 
 LIVENESS_PATH = "/api/v1/health/live"
 READINESS_PATH = "/api/v1/health/ready"
@@ -20,12 +20,12 @@ async def live() -> Response:
 
 @router.get(READINESS_PATH)
 async def ready(request: Request) -> Response:
-    engine = getattr(request.app.state, "async_engine", None)
-    if engine is None:
-        return Response(status_code=503)
     try:
-        async with asyncio.timeout(2), engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
-    except (OSError, SQLAlchemyError, TimeoutError):
+        url, _ = endpoint()
+        async with asyncio.timeout(2), plane_client() as client:
+            response = await client.get(url.join("/api/v1/health/"))
+            if response.status_code != 200:
+                return Response(status_code=503)
+    except (PlaneUnavailable, httpx.HTTPError, TimeoutError):
         return Response(status_code=503)
     return Response(status_code=200)

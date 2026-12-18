@@ -51,7 +51,7 @@ async def test_public_enrollment_rejects_foreign_tenant_before_write(header,monk
     monkeypatch.setattr(routes,'grant_held_roles',grant)
     request=Request({'type':'http','headers':[(b'x-tenant-id',str(tid).encode())] if header else []})
     with pytest.raises(HTTPException) as error:
-        await routes.auth_enrollment_grant(EnrollmentGrantRequest(tenant_id=tid,held_roles=['renter']),request,AuthMeResponse(sub='caller'),AsyncMock())
+        await routes.auth_enrollment_grant(EnrollmentGrantRequest(tenant_id=tid,held_roles=['renter']),request,AuthMeResponse(sub='caller'))
     assert error.value.status_code==403
     grant.assert_not_awaited()
 
@@ -61,7 +61,7 @@ async def test_marketplace_enrollment_remains_available(monkeypatch):
     from auth_service.enrollment import EnrollmentGrantResult
     grant=AsyncMock(return_value=EnrollmentGrantResult(granted=('renter',),refused=()))
     monkeypatch.setattr(routes,'grant_held_roles',grant)
-    response=await routes.auth_enrollment_grant(EnrollmentGrantRequest(tenant_id=MARKETPLACE_TENANT_ID,held_roles=['renter']),Request({'type':'http','headers':[]}),AuthMeResponse(sub='caller'),AsyncMock())
+    response=await routes.auth_enrollment_grant(EnrollmentGrantRequest(tenant_id=MARKETPLACE_TENANT_ID,held_roles=['renter']),Request({'type':'http','headers':[]}),AuthMeResponse(sub='caller'))
     assert response.granted == ['renter'] or response.granted == ('renter',)
     assert grant.await_args.kwargs['tenant_id']==MARKETPLACE_TENANT_ID
 

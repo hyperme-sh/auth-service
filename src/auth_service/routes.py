@@ -7,7 +7,6 @@ from typing import Annotated
 import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from controlplane_api.event_types import AUTH_LOGIN_SUCCESS_V1, AUTH_TOKEN_ISSUED_V1
 from controlplane_api.exceptions import ForbiddenException
@@ -37,7 +36,6 @@ from auth_service.keycloak_oidc import (
     refresh_tokens,
     verified_issuance_claims,
 )
-from api.infrastructure.persistence.db_session import get_db_session
 
 from auth_service.enrollment import EnrollmentError, grant_held_roles
 from auth_service.schemas import (
@@ -306,7 +304,6 @@ async def auth_enrollment_grant(
     body: EnrollmentGrantRequest,
     request: Request,
     user: CurrentAuthUser,
-    session: AsyncSession = Depends(get_db_session),
 ) -> EnrollmentGrantResponse:
     from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
 
@@ -328,7 +325,6 @@ async def auth_enrollment_grant(
             )
     try:
         result = await grant_held_roles(
-            session,
             user,
             tenant_id=body.tenant_id,
             requested=body.held_roles,
@@ -370,7 +366,6 @@ async def host_setup_grant(
     body: EnrollmentGrantRequest,
     request: Request,
     claims: Annotated[dict, Depends(host_setup_claims)],
-    session: AsyncSession = Depends(get_db_session),
 ) -> EnrollmentGrantResponse:
     if body.held_roles != ["host"]:
         raise ForbiddenException("Host setup can request only host membership")
@@ -384,7 +379,7 @@ async def host_setup_grant(
             raise ForbiddenException("Active unbanned host membership required in this tenant")
         return EnrollmentGrantResponse(granted=["host"], refused=[])
     user = AuthMeResponse(sub=str(claims["sub"]), email=claims.get("email"))
-    return await auth_enrollment_grant(body, request, user, session)
+    return await auth_enrollment_grant(body, request, user)
 
 
 @router.post("/host-setup/session", response_model=TokenBundleResponse)

@@ -213,7 +213,7 @@ def held_roles_from_identity(
 
 
 
-async def grant_held_roles(session, user, *, tenant_id=None, requested=None):
+async def grant_held_roles(user, *, tenant_id=None, requested=None):
     from auth_service.identity_owner import call
     from pydantic import TypeAdapter
     result = await call('enroll', user=user.model_dump(mode='json'),
