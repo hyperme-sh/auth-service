@@ -94,7 +94,8 @@ def main():
             cx.exec_driver_sql('GRANT SELECT,INSERT,UPDATE,DELETE ON service_outbox,event_inbox TO user_reader')
         checks.append('Immutable historical identity policies reconciled atomically and replayed before application startup')
         issuer_name='auth-owner-issuer-'+identity
-        issuer=start(native.KEYCLOAK_IMAGE,issuer_name,environment={'KC_BOOTSTRAP_ADMIN_USERNAME':'fixture-admin','KC_BOOTSTRAP_ADMIN_PASSWORD':password},command=['start-dev','--http-port=8080'],port=8080)
+        issuer_id,issuer_ref=native.pull_issuer(client)
+        issuer=start(issuer_id,issuer_name,environment={'KC_BOOTSTRAP_ADMIN_USERNAME':'fixture-admin','KC_BOOTSTRAP_ADMIN_PASSWORD':password},command=['start-dev','--http-port=8080'],port=8080)
         issuer_url=endpoint(issuer,8080)
         with httpx.Client(timeout=20,trust_env=False) as http:
             native.wait(lambda:http.get(issuer_url+'/realms/master/.well-known/openid-configuration').status_code==200)
@@ -176,7 +177,7 @@ def main():
             for mode,url in auths.items():
                 ended=http.get(url+'/auth/connect-session-context',headers=contexts[mode]);assert ended.status_code==403 and 'membership_revoked' not in ended.text
             checks.append('Issuer logout is rejected before membership even while real owner is unavailable')
-        print(json.dumps({'schema_version':1,'scope':'disposable actual-owner HTTP runtime; not fleet deployment','auth_revision':args.auth_revision,'auth_image_id':auth_image.id,'owner_revision':args.owner_revision,'owner_image_id':owner_image.id,'historical_manifest':json.loads((ROOT/'tests/historical_db/manifest.json').read_text()),'reconciliation':policy,'reconciliation_fixture':fixture_manifest,'auth_runtime':auth_bytes,'owner_runtime':owner_bytes,'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'checks':checks},indent=2))
+        print(json.dumps({'schema_version':1,'scope':'disposable actual-owner HTTP runtime; not fleet deployment','auth_revision':args.auth_revision,'auth_image_id':auth_image.id,'fixtures':{'keycloak':issuer_ref},'owner_revision':args.owner_revision,'owner_image_id':owner_image.id,'historical_manifest':json.loads((ROOT/'tests/historical_db/manifest.json').read_text()),'reconciliation':policy,'reconciliation_fixture':fixture_manifest,'auth_runtime':auth_bytes,'owner_runtime':owner_bytes,'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'checks':checks},indent=2))
         print(str(len(checks))+' real owner/Auth runtime acceptance groups passed', file=sys.stderr)
     finally:
         if engine is not None:engine.dispose()
