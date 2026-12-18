@@ -24,6 +24,14 @@ KEYCLOAK_IMAGE = 'ghcr.io/hyperme-sh/controlplane-keycloak:latest'
 OWNER_FIXTURE_STATE = '/run/auth-owner-fixture'
 
 
+def pull_issuer(client):
+    image = client.images.pull(KEYCLOAK_IMAGE)
+    prefix = KEYCLOAK_IMAGE.removesuffix(':latest') + '@sha256:'
+    reference, = [ref for ref in image.attrs['RepoDigests'] if ref.startswith(prefix)]
+    print(f'Keycloak fixture {reference}', file=sys.stderr)
+    return image.id, reference
+
+
 def set_owner_fixture_mode(owner, mode):
     result = owner.exec_run(
         ['python', '-c', "from pathlib import Path; import sys; Path('mode').write_text(sys.argv[1])", mode],
@@ -141,7 +149,8 @@ def main():
         assert provision.exit_code == 0, ('Disposable owner-role bootstrap failed: ' +
             provision.output.decode(errors='replace').replace(password, '[redacted]').replace(owner_password, '[redacted]'))
         database_url = f'postgresql+asyncpg://auth_owner:{owner_password}@{db_name}:5432/auth' 
-        issuer = start(client.images.pull(KEYCLOAK_IMAGE).id, name=issuer_name, port=8080,
+        issuer_id, issuer_ref = pull_issuer(client)
+        issuer = start(issuer_id, name=issuer_name, port=8080,
             environment={'KC_BOOTSTRAP_ADMIN_USERNAME': 'fixture-admin', 'KC_BOOTSTRAP_ADMIN_PASSWORD': password},
             command=f'start-dev --hostname=http://{issuer_name}:8080 --hostname-strict=false')
         with httpx.Client(timeout=20, trust_env=False, follow_redirects=False) as http:
@@ -367,7 +376,7 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
             checks.append('Native issuer logout is denied before membership, distinct from owner outage')
         print(json.dumps({'source_revision': revision, 'image_id': built.id,
             'image_revision': built.attrs['Config']['Labels']['org.opencontainers.image.revision'],
-            'fixtures': {'postgres': POSTGRES_IMAGE, 'keycloak': KEYCLOAK_IMAGE}, 'checks': checks,
+            'fixtures': {'postgres': POSTGRES_IMAGE, 'keycloak': issuer_ref}, 'checks': checks,
             'scope': 'Disposable auth container/issuer with an explicit owner HTTP fixture; actual owner SQL/RLS runs separately in package tests; no deployment or provider activation'}, indent=2))
         print(f'{len(checks)} standalone container acceptance groups passed', file=sys.stderr)
     finally:
