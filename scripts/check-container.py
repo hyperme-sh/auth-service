@@ -24,6 +24,14 @@ KEYCLOAK_IMAGE = 'ghcr.io/hyperme-sh/controlplane-keycloak:latest'
 OWNER_FIXTURE_STATE = '/run/auth-owner-fixture'
 
 
+def introspection_audience():
+    # Keycloak requires the confidential caller in each introspected token's aud.
+    return {'name': 'fixture-introspection-audience', 'protocol': 'openid-connect',
+            'protocolMapper': 'oidc-audience-mapper',
+            'config': {'included.client.audience': 'fixture-introspection',
+                       'access.token.claim': 'true', 'introspection.token.claim': 'true'}}
+
+
 def pull_issuer(client):
     image = client.images.pull(KEYCLOAK_IMAGE)
     prefix = KEYCLOAK_IMAGE.removesuffix(':latest') + '@sha256:'
@@ -165,7 +173,7 @@ def main():
                              json={'realm': realm, 'enabled': True}).status_code == 201
             admin_url = issuer_url + '/admin/realms/' + realm
             for client_id, adult in (('controlplane-frontend', True), ('controlplane-mobile', False), ('hypermesh-host-setup', False)):
-                mappers = [{'name': 'audience', 'protocol': 'openid-connect', 'protocolMapper': 'oidc-audience-mapper',
+                mappers = [introspection_audience(), {'name': 'audience', 'protocol': 'openid-connect', 'protocolMapper': 'oidc-audience-mapper',
                     'config': {'included.client.audience': client_id, 'access.token.claim': 'true'}}]
                 if adult:
                     # Expose Keycloak's recorded AUTH_TIME; never substitute iat
