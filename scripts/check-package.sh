@@ -59,7 +59,9 @@ uv export --frozen "${export_options[@]}" --no-emit-project --format requirement
   set -o noclobber
   python3 scripts/export_selected_overrides.py < "$scratch/requirements.txt" > "$scratch/overrides.txt"
 )
-install_options=(--constraint "$scratch/requirements.txt")
+# Frozen overrides already include the selected Git commits. Do not merge
+# the project's tag-based uv overrides into those same requirements again.
+install_options=(--no-config --constraint "$scratch/requirements.txt")
 if [[ -s "$scratch/overrides.txt" ]]; then
   install_options+=(--overrides "$scratch/overrides.txt")
 fi

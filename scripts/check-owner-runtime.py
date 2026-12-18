@@ -103,7 +103,7 @@ def main():
                 r=http.post(issuer_url+'/realms/master/protocol/openid-connect/token',data={'grant_type':'password','client_id':'admin-cli','username':'fixture-admin','password':password});r.raise_for_status();return {'Authorization':'Bearer '+r.json()['access_token']}
             admin=admin_headers();realm='fixture-'+identity;admin_url=issuer_url+'/admin/realms/'+realm
             assert http.post(issuer_url+'/admin/realms',headers=admin,json={'realm':realm,'enabled':True}).status_code==201
-            mappers=[{'name':'audience','protocol':'openid-connect','protocolMapper':'oidc-audience-mapper','config':{'included.client.audience':'controlplane-frontend','access.token.claim':'true'}},
+            mappers=[native.introspection_audience(), {'name':'audience','protocol':'openid-connect','protocolMapper':'oidc-audience-mapper','config':{'included.client.audience':'controlplane-frontend','access.token.claim':'true'}},
                 {'name':'auth-time','protocol':'openid-connect','protocolMapper':'oidc-usersessionmodel-note-mapper','config':{'user.session.note':'AUTH_TIME','claim.name':'auth_time','jsonType.label':'long','access.token.claim':'true','introspection.token.claim':'true'}},
                 {'name':'terms','protocol':'openid-connect','protocolMapper':'oidc-hardcoded-claim-mapper','config':{'claim.name':'terms_and_conditions','claim.value':'1700000000','jsonType.label':'String','access.token.claim':'true'}}]
             assert http.post(admin_url+'/clients',headers=admin,json={'clientId':'controlplane-frontend','enabled':True,'publicClient':True,'standardFlowEnabled':True,'redirectUris':['http://127.0.0.1/fixture/callback'],'attributes':{'pkce.code.challenge.method':'S256'},'protocolMappers':mappers}).status_code==201
