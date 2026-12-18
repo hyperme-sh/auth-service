@@ -387,7 +387,6 @@ async def test_new_keycloak_user_gets_an_ordinary_session(app, http_client, even
     monkeypatch.setattr(routes, "authorize_tenant_switch", AsyncMock(
         return_value=TenantSwitchGrant(role_name="user", groups=("renter",)),
     ))
-    app.dependency_overrides[routes.get_db_session] = lambda: None
     headers = {"Authorization": f"Bearer {access}"}
     enrollment = await http_client.post("/auth/enrollment/grant", headers=headers, json={
         "tenant_id": str(MARKETPLACE_TENANT_ID), "held_roles": ["renter"],

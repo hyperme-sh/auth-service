@@ -4,18 +4,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from controlplane_api.exceptions import ForbiddenException, UnauthorizedException
 from controlplane_api.logging import configure_logging
 from controlplane_api.utils import get_logger
-from controlplane_api.config import settings
-from api.infrastructure.persistence.db_session import configure_session_maker
 from controlplane_api.service_cors import add_optional_service_cors
 from controlplane_api.health import router as health_router
 from controlplane_api.version import router as version_router
 from auth_service.transaction import AuthTransactionMiddleware
-from auth_service.database import runtime_engine
 from auth_service.health import router as local_health_router
 
 from auth_service.routes import router as auth_router
@@ -31,19 +27,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging()
-        owner_url = settings.database_url if enable_db_middleware else None
-        async with runtime_engine(owner_url) as engine:
-            if enable_db_middleware:
-                maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
-                configure_session_maker(maker)
-                app.state.session_maker = maker
-                app.state.async_engine = engine
-            yield
+        yield
 
     app = FastAPI(
         lifespan=lifespan,
         title="spanopticon Auth Service",
-        description="Keycloak OIDC: login, callback, refresh, JWT validation, RLS session middleware.",
+        description="Keycloak OIDC: login, callback, refresh, JWT validation, Plane issuance.",
         version="0.2.0",
     )
 
@@ -92,7 +81,7 @@ def create_app(
     app.include_router(version_router)
     app.include_router(auth_router, prefix="/auth")
     if enable_db_middleware:
-        logger.info("Auth service middleware: DbSessionMiddleware (RLS GUC)")
+        logger.info("Auth service middleware: tenant resolution and Plane issuance")
     add_optional_service_cors(app, env_var="AUTH_SERVICE_CORS_ORIGINS")
     from controlplane_api.metrics import install_http_metrics
 

@@ -34,7 +34,7 @@ def verify_runtime(container, package, wheel):
     result=container.exec_run(['python','-I','-c',code]);assert result.exit_code==0,'Installed runtime inspection failed'
     actual=json.loads(next(line.removeprefix('RUNTIME_PROOF=') for line in result.output.decode().splitlines() if line.startswith('RUNTIME_PROOF=')))
     extra=set(actual)-set(expected)
-    allowed={n for n in extra if package=='auth_service' and (n=='auth_service/migrate.py' or n.startswith('auth_service/migrations/'))}
+    allowed=set()
     assert extra==allowed and all(actual.get(n)==h for n,h in expected.items()), 'Installed runtime differs from qualified wheel'
     return {'wheel_sha256':hashlib.sha256(wheel.read_bytes()).hexdigest(),'files':len(expected),'image_local_schema_files':sorted(allowed)}
 
@@ -131,16 +131,10 @@ def main():
             assert http.post(owner_url+'/api/v1/internal/identity/session-member',json={'subject':subject,'tenant_id':str(tenant)}).status_code==401
             checks.append('Actual qualified user application runs with restricted historical role and rejects anonymous identity commands')
             # Auth owns a separate schema and cannot see the historical owner tables.
-            with engine.connect().execution_options(isolation_level='AUTOCOMMIT') as cx:
-                cx.exec_driver_sql('CREATE DATABASE auth')
-            provision=db.exec_run(['psql','-U','fixture','-d','auth','-v','ON_ERROR_STOP=1','-c',f"CREATE ROLE auth_owner LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS; CREATE SCHEMA auth_service AUTHORIZATION auth_owner; ALTER ROLE auth_owner SET search_path TO auth_service;"])
-            assert provision.exit_code==0,'Auth owner provisioning failed'
-            auth_db=f'postgresql+asyncpg://auth_owner:{password}@{db_name}:5432/auth'
-            migrated=start(auth_image.id,'auth-owner-migrate-'+identity,command=['python','-c',"import os,tempfile,subprocess; p=tempfile.NamedTemporaryFile(mode='w');p.write(os.environ['DATABASE_URL']);p.flush();subprocess.run(['python','-m','auth_service.migrate','--database-url-file',p.name],check=True)"],environment={'DATABASE_URL':auth_db})
-            assert migrated.wait(timeout=60)['StatusCode']==0,'Auth migration failed'
+            plane = native.plane_fixture(start, auth_image.id, identity)
             contexts={};auths={}
             for mode in ('jwt','introspection'):
-                app=start(auth_image.id,'paired-auth-'+mode+'-'+identity,environment={**common,'DATABASE_URL':auth_db,'SERVICE_NAME':'auth-service','AUTH_TOKEN_VALIDATION_MODE':mode,'AUTH_CONNECT_INTROSPECTION_CLIENT_ID':'fixture-introspection','AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET':password,'AUTH_IDENTITY_OWNER_URL':f'http://{owner_name}:8000'},port=8000)
+                app=start(auth_image.id,'paired-auth-'+mode+'-'+identity,environment={**common,**plane,'SERVICE_NAME':'auth-service','AUTH_TOKEN_VALIDATION_MODE':mode,'AUTH_CONNECT_INTROSPECTION_CLIENT_ID':'fixture-introspection','AUTH_CONNECT_INTROSPECTION_CLIENT_SECRET':password,'AUTH_IDENTITY_OWNER_URL':f'http://{owner_name}:8000'},port=8000)
                 url=endpoint(app,8000);native.wait(lambda:http.get(url+'/api/v1/health/').status_code==200)
                 assert http.get(url+'/version').json()['git_sha']==args.auth_revision
                 auth_bytes=verify_runtime(app,'auth_service',args.auth_wheel)

@@ -1,6 +1,7 @@
 """Submit one token decision and its complete batch of derivative events."""
 import hashlib
 import os
+import ssl
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import httpx
@@ -21,6 +22,12 @@ def endpoint():
             or url.path != "/" or url.scheme != "https"):
         raise PlaneUnavailable
     return url.join("/api/v1/hypermesh/internal/auth/issuances"), credential
+
+
+def plane_client():
+    ca = os.getenv("PLANE_CA_PEM")
+    context = ssl.create_default_context(cadata=ca) if ca else True
+    return httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False, verify=context)
 
 
 class Issuance:
@@ -60,7 +67,7 @@ class Issuance:
             return
         url, credential = endpoint()
         try:
-            async with httpx.AsyncClient(timeout=5, follow_redirects=False, trust_env=False) as client:
+            async with plane_client() as client:
                 response = await client.post(
                     url, json=self.body, headers={"Authorization": "Bearer " + credential},
                 )

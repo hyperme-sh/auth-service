@@ -90,6 +90,16 @@ def browser_token(http,issuer_url,realm,password):
     token.raise_for_status();return token.json()['access_token']
 
 
+def plane_fixture(start, image, identity):
+    host = "plane-" + identity
+    token = uuid.uuid4().hex
+    peer = start(image, name=host, environment={"FIXTURE_HOST": host, "FIXTURE_TOKEN": token},
+                 command=["python", "-c", (ROOT / "scripts/plane-fixture.py").read_text()])
+    wait(lambda: b"END CERTIFICATE" in peer.logs(stdout=True, stderr=False))
+    return {"HYPERMESH_PLANE_URL": f"https://{host}:8443", "PLANE_AUTH_ISSUANCE_TOKEN": token,
+            "PLANE_CA_PEM": peer.logs(stdout=True, stderr=False).decode().strip()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image', help='Use an existing local image instead of building')
@@ -134,21 +144,8 @@ def main():
             return 'http://127.0.0.1:' + binding['HostPort']
 
         password = uuid.uuid4().hex + uuid.uuid4().hex
-        db_name, issuer_name = 'auth-db-' + identity, 'auth-issuer-' + identity
-        db = start(POSTGRES_IMAGE, name=db_name,
-            environment={'POSTGRES_USER': 'fixture', 'POSTGRES_PASSWORD': password, 'POSTGRES_DB': 'auth'})
-        # The entrypoint's temporary init server accepts Unix sockets before
-        # database creation finishes. Only the final server listens on TCP.
-        wait(lambda: db.exec_run(['pg_isready', '-h', '127.0.0.1', '-U', 'fixture', '-d', 'auth']).exit_code == 0)
-        owner_password = uuid.uuid4().hex + uuid.uuid4().hex
-        provision = db.exec_run(['psql', '-U', 'fixture', '-d', 'auth', '-v', 'ON_ERROR_STOP=1', '-c',
-            f"CREATE ROLE auth_owner LOGIN PASSWORD '{owner_password}' NOSUPERUSER NOBYPASSRLS; "
-            "CREATE SCHEMA auth_service AUTHORIZATION auth_owner; "
-            "ALTER ROLE auth_owner IN DATABASE auth SET search_path=auth_service; "
-            "REVOKE ALL ON SCHEMA public FROM PUBLIC;"])
-        assert provision.exit_code == 0, ('Disposable owner-role bootstrap failed: ' +
-            provision.output.decode(errors='replace').replace(password, '[redacted]').replace(owner_password, '[redacted]'))
-        database_url = f'postgresql+asyncpg://auth_owner:{owner_password}@{db_name}:5432/auth' 
+        issuer_name = 'auth-issuer-' + identity
+        plane = plane_fixture(start, image, identity)
         issuer_id, issuer_ref = pull_issuer(client)
         issuer = start(issuer_id, name=issuer_name, port=8080,
             environment={'KC_BOOTSTRAP_ADMIN_USERNAME': 'fixture-admin', 'KC_BOOTSTRAP_ADMIN_PASSWORD': password},
@@ -210,7 +207,7 @@ def main():
                     'grant_type': 'password', 'client_id': client_id, 'username': 'fixture-human', 'password': password,'scope':'openid profile email'})
                 response.raise_for_status()
                 tokens[client_id] = response.json()['access_token']
-            env = {'DATABASE_URL': database_url, 'SERVICE_NAME': 'auth-service', 'FASTAPI_ENV': 'test',
+            env = {**plane, 'SERVICE_NAME': 'auth-service', 'FASTAPI_ENV': 'test',
                 'KEYCLOAK_ISSUER': f'http://{issuer_name}:8080/realms/{realm}',
                 'KEYCLOAK_JWKS_URL': f'http://{issuer_name}:8080/realms/{realm}/protocol/openid-connect/certs',
                 'KEYCLOAK_CLIENT_ID': 'fixture-introspection', 'KEYCLOAK_CLIENT_SECRET': password,
@@ -230,23 +227,6 @@ def main():
             wait(lambda: owner.exec_run(['python','-c',"import socket; s=socket.create_connection(('127.0.0.1',8001),timeout=1); s.close()"]).exit_code==0)
             env.update(AUTH_IDENTITY_OWNER_URL='http://' + owner_name + ':8001', AUTH_IDENTITY_OWNER_TOKEN=owner_token)
 
-            migration = start(image, name='auth-migrate-' + identity, environment=env,
-                command=['python', '-c', '''import os
-from sqlalchemy import create_engine, text
-from importlib.resources import files
-from auth_service.migrate import install
-from controlplane_events.store import normalize_sync_url
-engine=create_engine(normalize_sync_url(os.environ['DATABASE_URL']))
-for _ in range(2):
-    install(engine)
-with engine.connect() as db:
-    assert db.execute(text("SELECT to_regclass('users')")).scalar() is None
-    assert db.execute(text("SELECT to_regclass('service_outbox')")).scalar() is not None
-    assert db.execute(text("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid=to_regclass('auth_token_issuance')")).scalar() is True
-engine.dispose()
-'''])
-            assert migration.wait(timeout=45)['StatusCode'] == 0, migration.logs().decode()
-            checks.append('Fresh image-local owner migration is idempotent and creates no user tables')
             runtime_probe = '''import importlib.metadata as m, json, os, pathlib, shutil
 assert os.geteuid()!=0
 assert not pathlib.Path('/app/src').exists() and not pathlib.Path('/app/tests').exists()
@@ -376,7 +356,7 @@ print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
             checks.append('Native issuer logout is denied before membership, distinct from owner outage')
         print(json.dumps({'source_revision': revision, 'image_id': built.id,
             'image_revision': built.attrs['Config']['Labels']['org.opencontainers.image.revision'],
-            'fixtures': {'postgres': POSTGRES_IMAGE, 'keycloak': issuer_ref}, 'checks': checks,
+            'fixtures': {'keycloak': issuer_ref}, 'checks': checks,
             'scope': 'Disposable auth container/issuer with an explicit owner HTTP fixture; actual owner SQL/RLS runs separately in package tests; no deployment or provider activation'}, indent=2))
         print(f'{len(checks)} standalone container acceptance groups passed', file=sys.stderr)
     finally:

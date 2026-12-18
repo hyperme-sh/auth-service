@@ -1,6 +1,6 @@
 """Issue and verify purpose-bound Auth sessions through one interface.
 
-Auth records issued tokens by digest in its existing PostgreSQL outbox transaction.
+Auth records issued tokens by digest through Plane's atomic issuance API.
 Peer services verify the signed credential without querying that database.
 """
 

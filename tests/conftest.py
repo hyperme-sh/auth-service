@@ -41,7 +41,6 @@ def app(event_sink, monkeypatch):
         "auth_oidc_redirect_uri",
         "http://client.test/oauth/callback",
     )
-    monkeypatch.setattr(api_config.settings, "database_url", "postgresql+asyncpg://x:x@localhost:1/x")
     monkeypatch.setattr(api_config.settings, "oidc_require_mfa", False)
     monkeypatch.setattr(api_config.settings, "auth_token_validation_mode", "jwt")
     monkeypatch.setattr(
@@ -77,12 +76,3 @@ async def http_client(app):
 @pytest.fixture
 def tenant_uuid() -> uuid.UUID:
     return uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-
-
-
-
-@pytest.fixture(scope="session")
-def auth_postgres_url():
-    from testcontainers.postgres import PostgresContainer
-    with PostgresContainer("postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428", driver="psycopg") as container:
-        yield container.get_connection_url().replace('+psycopg', '+asyncpg')

@@ -11,7 +11,7 @@ Renters and hosts sign in as people. Programs that call lease and catalog APIs p
 The process is a FastAPI application. Auth routes are mounted at `/auth`. Health is `GET /api/v1/health/`. Build identity is `GET /version` (from `GIT_SHA`, `SOURCE_SHA`, or `HYPERMESH_SOURCE_SHA`). Prometheus metrics listen on `METRICS_PORT` (default 9100), separate from the HTTP port. Interactive docs are `/docs`.
 
 Deployments can use `GET /api/v1/health/live` for process liveness and
-`GET /api/v1/health/ready` for a bounded check through Auth's own database pool.
+`GET /api/v1/health/ready` for a bounded check through Plane's health endpoint.
 These probes skip tenant discovery and peer lookups.
 
 Keycloak is the identity provider. This repository does not ship or run Keycloak. Hypermesh uses realm `controlplane`. Local defaults point at `http://localhost:8081/realms/controlplane`. The production issuer this service treats as production for Entra operator binding is `https://auth.hyperme.sh/realms/controlplane`. Brokers (Google, GitHub, Microsoft Entra) are selected with Keycloak's `kc_idp_hint` on `POST /auth/login`. Password grant stays off in the authorization URL this service builds (`response_type=code`, scope `openid profile email`).
@@ -24,8 +24,7 @@ Keycloak is the identity provider. This repository does not ship or run Keycloak
 
 Interactive Keycloak clients `controlplane-frontend`, `controlplane-mobile`, `controlplane-device`, and `hypermesh-native` must carry a positive `terms_and_conditions` timestamp. `account_type=service` is exempt. When `OIDC_REQUIRE_MFA=true`, a Keycloak token must include `amr` containing `otp`, `mfa`, `totp`, or `webauthn`. API-key and tenant-session JWTs skip that MFA check. Retired accounts are rejected on Keycloak tokens and on tenant-session JWTs.
 
-Auth uses its owner PostgreSQL database (`DATABASE_URL`) for issuance digests
-and outbox/inbox rows. User owns people, organizations, groups and membership.
+Auth sends issuance digests and events to Plane. User owns people, organizations, groups and membership.
 The Auth session store issues these 15-minute purposes after the owner checks
 the requested access.
 
@@ -84,16 +83,9 @@ Git dependencies are exact version tags. `uv sync --frozen` needs read access to
 uv sync --frozen
 ```
 
-Apply the control-plane schema before serving enrollment. `upgrade` accepts the same URL the app uses and opens it with psycopg:
-
-```sh
-uv run python -c 'from controlplane_db.migrations import upgrade; upgrade("postgresql+asyncpg://controlplane:controlplane123@localhost:5432/controlplane", ["platform", "events", "hypermesh"])'
-```
-
 Minimal local process. Keycloak must already be reachable. `POST /auth/login` and the token request both use `KEYCLOAK_CLIENT_ID` (default `controlplane-frontend`) and send `KEYCLOAK_CLIENT_SECRET`. The token request has no PKCE `code_verifier`, so a confidential client registered for `AUTH_OIDC_REDIRECT_URI` is what completes `/auth/callback` and introspection. The public portal client still gets its own tokens with PKCE in the browser. This service then validates those tokens. `KEYCLOAK_ALLOWED_CLIENT_IDS` is the `azp` allowlist for that validation.
 
 ```sh
-export DATABASE_URL=postgresql+asyncpg://controlplane:controlplane123@localhost:5432/controlplane
 export KEYCLOAK_ISSUER=http://localhost:8081/realms/controlplane
 export KEYCLOAK_JWKS_URL=http://localhost:8081/realms/controlplane/protocol/openid-connect/certs
 export KEYCLOAK_CLIENT_ID=controlplane-frontend
@@ -179,17 +171,16 @@ Git, uv, the source checkout and fixture tooling stay out of the runtime. The
 current pinned core still declares pytest as a runtime dependency; this build
 keeps declared dependencies rather than removing them after resolution.
 
-Configure DATABASE_URL for a nonprivileged role that owns a dedicated schema.
-Run `python -m auth_service.migrate --database-url-file /run/auth-database-url`
-inside the image against that role before starting `python -m auth_service.main`.
-Owner migrations are image-local and remain absent from runtime wheels.
+Set HYPERMESH_PLANE_URL or PLANE_SERVICE_URL to the HTTPS origin of Plane.
+Set PLANE_AUTH_ISSUANCE_TOKEN to the dedicated issuance credential shared with
+Plane. A successful response waits for Plane to confirm the digest and all
+events. Plane owns migrations, the inbox, outbox and event delivery.
 Configure KEYCLOAK_ISSUER, KEYCLOAK_JWKS_URL and the intended client allowlists;
 identity mutations also require AUTH_IDENTITY_OWNER_URL and
 AUTH_IDENTITY_OWNER_TOKEN for the separately deployed user owner.
 
-In CI, `scripts/check-container.py` uses a qualified image and disposable PostgreSQL
-and Keycloak containers. It writes its JSON report to standard output and
-checks fresh nonprivileged owner migrations, installed runtime startup, native
+In CI, `scripts/check-container.py` uses a qualified image and disposable Plane HTTP and Keycloak fixtures. It writes its JSON report to standard output and
+checks installed runtime startup, native
 JWKS and introspection authentication, age and setup-client denials, tenant-header
 isolation and native logout. Every exposed fixture port binds only to loopback;
 fixture credentials are random, and task-owned containers, network and generated
@@ -375,7 +366,7 @@ The contract does not provision identities, create sessions or activate billing.
 Infra owns the scheduled fixture under `config/fixtures/auth-canary` and its
 adapter under `scripts/nightly/auth_canary.py`. Its first-parent comparison is a
 source compatibility check. Auth serves canary requests through its normal
-PostgreSQL pool using the same credential and live membership checks.
+Plane client using the same credential and live membership checks.
 
 ## Container image selection
 
