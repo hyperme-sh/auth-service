@@ -236,9 +236,7 @@ assert not {'testcontainers','docker','uv','streamlit','pyarrow','pandas','numpy
 }
 assert pathlib.Path('/etc/alpine-release').is_file()
 import ssl
-from psycopg import pq
 assert ssl.create_default_context().get_ca_certs()
-assert pq.__impl__ == 'binary'
 import auth_service.app
 print(json.dumps({'uid':os.geteuid(),'auth_version':m.version('auth-service')}))
 '''

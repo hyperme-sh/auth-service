@@ -21,11 +21,13 @@ async def live() -> Response:
 @router.get(READINESS_PATH)
 async def ready(request: Request) -> Response:
     try:
-        url, _ = endpoint()
+        url, credential = endpoint()
         async with asyncio.timeout(2), plane_client() as client:
-            response = await client.get(url.join("/api/v1/health/"))
-            if response.status_code != 200:
-                return Response(status_code=503)
-    except (PlaneUnavailable, httpx.HTTPError, TimeoutError):
+            async with client.stream(
+                "GET", str(url) + "/ready", headers={"Authorization": "Bearer " + credential},
+            ) as response:
+                if response.status_code != 204:
+                    return Response(status_code=503)
+    except (PlaneUnavailable, httpx.HTTPError, TimeoutError, OSError, ValueError):
         return Response(status_code=503)
     return Response(status_code=200)
