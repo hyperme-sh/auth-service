@@ -6,14 +6,21 @@ import subprocess
 import sys
 
 
-def test_rerun_cannot_replace_the_published_stable_image(tmp_path):
+import pytest
+
+
+@pytest.mark.parametrize('publish_step', [
+    'Publish qualified current main to latest',
+    'Publish qualified current main to moving TEST',
+])
+def test_rerun_cannot_replace_the_published_stable_image(tmp_path, publish_step):
     sha = "1" * 40
     original = "sha256:" + "a" * 64
     replacement = "sha256:" + "b" * 64
     repository = "hyperme-sh/auth-service"
     run = {"head_sha": sha, "event": "push", "head_branch": "main", "path": ".github/workflows/package.yml",
            "id": 10, "head_repository": {"full_name": repository}, "repository": {"full_name": repository}}
-    steps = [{"name": name, "conclusion": "success"} for name in ["Record the qualified Auth wheel", "Publish qualified current main to moving TEST"]]
+    steps = [{"name": name, "conclusion": "success"} for name in ["Record the qualified Auth wheel", publish_step]]
     jobs = [{"name": "package", "id": attempt, "run_attempt": attempt, "conclusion": "success", "steps": steps}
             for attempt in (1, 2)]
     gh = tmp_path / "gh"

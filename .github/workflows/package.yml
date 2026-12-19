@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ghcr-auth-runtime-test
+  group: ghcr-auth-runtime-latest
   cancel-in-progress: false
 jobs:
   package:
@@ -64,7 +64,7 @@ jobs:
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
           identity=$(python3 scripts/inspect_release_wheel.py --image "$QUALIFIED_IMAGE" < "${wheels[0]}")
           jq -er '"qualified-auth-wheel " + .version + " " + .wheel_sha256' <<< "$identity"
-      - name: Publish qualified current main to moving TEST
+      - name: Publish qualified current main to latest
         env:
           GHCR_TOKEN: ${{ github.token }}
         shell: bash
@@ -82,7 +82,7 @@ jobs:
           PYTHON
           )
           if [[ "$current" != "$GITHUB_SHA" ]]; then
-            echo 'Newer main exists; skip stale TEST publication'
+            echo 'Newer main exists; skip stale latest publication'
             exit 0
           fi
           export DOCKER_CONFIG="$RELEASE_ARTIFACT_DIR/docker-auth"
@@ -92,7 +92,8 @@ jobs:
           unset GHCR_TOKEN
           image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
           python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" \
-            --qualified-tag "sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --channel test --publish
+            --qualified-tag "sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --channel latest --publish
       - name: Remove qualified local image
         if: always()
         run: |
