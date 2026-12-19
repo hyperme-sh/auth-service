@@ -67,6 +67,7 @@ jobs:
       - name: Publish qualified current main to latest
         env:
           GHCR_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -85,8 +86,7 @@ jobs:
             echo 'Newer main exists; skip stale latest publication'
             exit 0
           fi
-          mapfile -t existing_tags < <(gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name')
-          version_tag=$(python3 scripts/publish_container.py --next-release-tag "${existing_tags[@]}")
+          version_tag=$(python3 scripts/publish_container.py --package-version-tag)
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version_tag" >/dev/null 2>"$RELEASE_ARTIFACT_DIR/tag-lookup.err"; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version_tag" --jq .object.sha)" = "$GITHUB_SHA"
           elif [[ "$(cat "$RELEASE_ARTIFACT_DIR/tag-lookup.err")" == *"Not Found"* ]]; then

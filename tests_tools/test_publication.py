@@ -25,9 +25,15 @@ def test_latest_with_explicit_version_tag():
     ]
 
 
-def test_next_release_tag_increments_patch():
-    assert publication.next_release_tag(['v0.3.1', 'v0.2.9', 'not-a-tag']) == 'v0.3.2'
-    assert publication.next_release_tag([]) == 'v0.0.1'
+def test_package_version_tag_matches_pyproject():
+    root = Path(__file__).resolve().parents[1]
+    assert publication.package_version_tag(root / 'pyproject.toml') == 'v0.3.1'
+
+
+def test_qualified_tag_script_accepts_historical_and_current_publication_steps():
+    script = (Path(__file__).resolve().parents[1] / 'scripts/qualified-tag.sh').read_text()
+    assert 'Publish qualified current main to latest' in script
+    assert 'Publish qualified current main to moving TEST' in script
 
 
 @pytest.mark.parametrize('channel,version', [
@@ -66,6 +72,9 @@ def test_active_publication_is_main_only_and_latest_only():
     assert triggers == '  push:\n    branches: [main]'
     assert "github.ref == 'refs/heads/main'" in workflow
     assert '--channel latest' in workflow and '--publish' in workflow
+    assert '--package-version-tag' in workflow
+    assert 'GH_TOKEN:' in workflow
+    assert '--next-release-tag' not in workflow
     assert ':test' not in workflow
     assert ':prod' not in workflow
     assert '--channel test' not in workflow
