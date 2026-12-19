@@ -13,7 +13,7 @@ def test_rerun_cannot_replace_the_published_stable_image(tmp_path):
     repository = "hyperme-sh/auth-service"
     run = {"head_sha": sha, "event": "push", "head_branch": "main", "path": ".github/workflows/package.yml",
            "id": 10, "head_repository": {"full_name": repository}, "repository": {"full_name": repository}}
-    steps = [{"name": name, "conclusion": "success"} for name in ["Record the qualified Auth wheel", "Publish qualified current main to moving TEST"]]
+    steps = [{"name": name, "conclusion": "success"} for name in ["Record the qualified Auth wheel", "Publish qualified current main to latest"]]
     jobs = [{"name": "package", "id": attempt, "run_attempt": attempt, "conclusion": "success", "steps": steps}
             for attempt in (1, 2)]
     gh = tmp_path / "gh"

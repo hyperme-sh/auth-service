@@ -30,7 +30,7 @@ for QUALIFICATION_RUN in $runs; do
     jq -rs '
       [.[].jobs[] | select(.name == "package") | select(.conclusion == "success" and
         any(.steps[]; .name == "Record the qualified Auth wheel" and .conclusion == "success") and
-        any(.steps[]; .name == "Publish qualified current main to moving TEST" and .conclusion == "success"))] |
+        any(.steps[]; .name == "Publish qualified current main to latest" and .conclusion == "success"))] |
       sort_by([.run_attempt,.id]) | reverse | .[] | [.run_attempt,.id] | @tsv')
   while IFS=$'\t' read -r qualification_attempt job; do
     [[ -n "$job" ]] || continue

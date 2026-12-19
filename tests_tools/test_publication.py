@@ -12,15 +12,31 @@ REVISION = 'a' * 40
 IMAGE = 'sha256:' + 'b' * 64
 
 
-def test_test_is_a_moving_channel():
-    plan = publication.publication_plan(REVISION, IMAGE, 'test')
-    assert plan['targets'] == ['ghcr.io/hyperme-sh/auth-service/runtime:test']
+def test_latest_is_a_moving_channel():
+    plan = publication.publication_plan(REVISION, IMAGE, 'latest')
+    assert plan['targets'] == ['ghcr.io/hyperme-sh/auth-service/runtime:latest']
 
 
-@pytest.mark.parametrize('channel,version', [('test', '0.1.0'), ('latest', None), ('release', None),
-    ('release', '0.24.0'), ('release', '../escape'), ('release', '$(command)'), ('release', 'main')])
+def test_latest_with_explicit_version_tag():
+    plan = publication.publication_plan(REVISION, IMAGE, 'latest', version='v0.3.2')
+    assert plan['targets'] == [
+        'ghcr.io/hyperme-sh/auth-service/runtime:v0.3.2',
+        'ghcr.io/hyperme-sh/auth-service/runtime:latest',
+    ]
+
+
+def test_next_release_tag_increments_patch():
+    assert publication.next_release_tag(['v0.3.1', 'v0.2.9', 'not-a-tag']) == 'v0.3.2'
+    assert publication.next_release_tag([]) == 'v0.0.1'
+
+
+@pytest.mark.parametrize('channel,version', [
+    ('test', '0.1.0'), ('test', None), ('prod', None),
+    ('release', None), ('release', '0.24.0'), ('release', '../escape'),
+    ('release', '$(command)'), ('release', 'main'), ('latest', '0.1.0')])
 def test_unsafe_or_unauthorized_tag_forms_fail(channel, version):
-    with pytest.raises(ValueError): publication.publication_plan(REVISION, IMAGE, channel, version)
+    with pytest.raises(ValueError):
+        publication.publication_plan(REVISION, IMAGE, channel, version)
 
 
 @pytest.mark.parametrize('change', [None, 'id', 'revision', 'push', 'remote'])
@@ -32,7 +48,7 @@ def test_publish_checks_identity_and_cleans_local_tag(change):
             return SimpleNamespace(stdout=json.dumps([{'Id': IMAGE if change != 'id' and not (change == 'remote' and args[-1] != IMAGE) else 'wrong',
                 'Config': {'Labels': {'org.opencontainers.image.revision': REVISION if change != 'revision' else 'wrong'}}}]))
         if args[1] == 'push' and change == 'push': raise RuntimeError('push refused')
-    plan = publication.publication_plan(REVISION, IMAGE, 'test')
+    plan = publication.publication_plan(REVISION, IMAGE, 'latest')
     if change:
         with pytest.raises((ValueError, RuntimeError)): publication.publish(plan, run)
     else: publication.publish(plan, run)
@@ -43,13 +59,16 @@ def test_publish_checks_identity_and_cleans_local_tag(change):
         assert calls[-1] == ['docker', 'image', 'rm', plan['targets'][0]]
 
 
-def test_active_publication_is_main_only_and_test_only():
+def test_active_publication_is_main_only_and_latest_only():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / '.github/workflows/package.yml').read_text()
     triggers = workflow.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
     assert triggers == '  push:\n    branches: [main]'
     assert "github.ref == 'refs/heads/main'" in workflow
-    assert '--channel test --publish' in workflow
+    assert '--channel latest' in workflow and '--publish' in workflow
+    assert ':test' not in workflow
+    assert ':prod' not in workflow
+    assert '--channel test' not in workflow
     assert '--channel release' not in workflow
     assert "|| 'ubuntu-24.04'" in workflow
     assert 'cancel-in-progress: false' in workflow
@@ -70,6 +89,8 @@ def test_stale_main_lookup_uses_scoped_authentication():
 def test_qualification_retains_the_exact_run_tag():
     revision = "a" * 40
     tag = f"sha-{revision}-12-2"
-    plan = publication.publication_plan(revision, "sha256:" + "b" * 64, "test", qualified_tag=tag)
+    plan = publication.publication_plan(revision, "sha256:" + "b" * 64, "latest",
+                                        version='v0.3.1', qualified_tag=tag)
     assert plan["targets"] == [f"ghcr.io/hyperme-sh/auth-service/runtime:{tag}",
-                               "ghcr.io/hyperme-sh/auth-service/runtime:test"]
+                               "ghcr.io/hyperme-sh/auth-service/runtime:v0.3.1",
+                               "ghcr.io/hyperme-sh/auth-service/runtime:latest"]
