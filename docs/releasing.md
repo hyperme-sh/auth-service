@@ -1,14 +1,9 @@
-# Releasing auth-service
+# Releasing
 
-Releases for this service are container images, tagged with channel or version tags only. There is no Python package, wheel, or prepared-snapshot distribution.
+Releases for this service are container images tagged with immutable qualification tags, per-commit `sha-<revision>` aliases, `latest`, or explicit `vX.Y.Z` version tags. There is no Python package, wheel, or prepared-snapshot distribution.
 
-- TEST uses the `:test` channel tag.
-- Production uses a version tag, and the `:prod` channel tag as the moving alias. The publisher verifies the version tag against the qualified digest.
+- Each merge to `main` that wins the stale-main race publishes `sha-<revision>-<run>-<attempt>`, `sha-<revision>`, and `latest`. It does not create Git `vX.Y.Z` tags.
+- `vX.Y.Z` container and Git tags are published when an authorized release tag is pushed, through `version-policy.yml` and the stable runtime workflows.
+- Production promotion uses an authorized `vX.Y.Z` tag. See [FyberLabs/infra `AGENTS.md`](https://github.com/FyberLabs/infra/blob/main/AGENTS.md) (R10–R16) for registry and promotion rules.
 
-Public container publication and the remaining Apache repositories are tracked in [FyberLabs/infra#993](https://github.com/FyberLabs/infra/issues/993).
-
-Pull-request and `main` checks still build and test the source, including any clean-source or secret scan already in those jobs, and then discard temporary distribution files. They do not retain or publish package artifacts.
-
-The owner stable runtime workflow verifies the requested version tag, a successful
-qualification run for that source, and [release compatibility](release-policy.md)
-before publishing the OCI version.
+Manual stable republication of an already qualified digest remains available through `.github/workflows/publish-stable-runtime.yml` and `.github/workflows/publish-azure-runtime.yml`.

@@ -12,16 +12,22 @@ def publication_plan(revision, image_id, channel, version=None, *, qualified_tag
         raise ValueError('Expected full qualified source revision')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
         raise ValueError('Expected qualified local image ID')
-    if channel == 'test' and version is None:
-        tags = ['test']
-    else:
-        raise ValueError('Only the moving test channel is authorized')
+    if channel != 'latest':
+        raise ValueError('Only latest main publication is authorized')
+    if version is not None:
+        raise ValueError('Version tags are not published on main merge')
+    tags = [f'sha-{revision}', 'latest']
     if qualified_tag is not None:
         if not re.fullmatch(rf'sha-{revision}-[1-9][0-9]*-[1-9][0-9]*', qualified_tag):
             raise ValueError('Expected a qualified tag for this source and run attempt')
         tags.insert(0, qualified_tag)
     return {'image_id': image_id, 'revision': revision,
             'targets': [REGISTRY_IMAGE + ':' + tag for tag in tags]}
+
+
+def _may_overwrite(target, revision):
+    suffix = target.rsplit(':', 1)[-1]
+    return suffix == 'latest' or suffix == f'sha-{revision}'
 
 
 def publish(plan, run=subprocess.run):
@@ -32,7 +38,7 @@ def publish(plan, run=subprocess.run):
             inspected['Config'].get('Labels', {}).get('org.opencontainers.image.revision') != plan['revision']):
         raise ValueError('Qualified image identity or revision changed')
     for target in plan['targets']:
-        if target != REGISTRY_IMAGE + ':test':
+        if not _may_overwrite(target, plan['revision']):
             lookup = run(['docker', 'manifest', 'inspect', target], capture_output=True, text=True)
             if lookup.returncode == 0:
                 raise ValueError('Qualified tag already exists')
@@ -59,13 +65,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--revision', required=True)
     parser.add_argument('--image-id', required=True)
-    parser.add_argument('--channel', choices=['test'], required=True)
-    parser.add_argument('--version')
+    parser.add_argument('--channel', choices=['latest'], required=True)
     parser.add_argument('--qualified-tag')
     parser.add_argument('--publish', action='store_true')
     args = parser.parse_args()
-    plan = publication_plan(args.revision, args.image_id, args.channel, args.version,
-                            qualified_tag=args.qualified_tag)
+    plan = publication_plan(args.revision, args.image_id, args.channel, qualified_tag=args.qualified_tag)
     print(json.dumps(plan, indent=2))
     if args.publish:
         publish(plan)

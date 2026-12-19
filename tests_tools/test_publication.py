@@ -12,15 +12,32 @@ REVISION = 'a' * 40
 IMAGE = 'sha256:' + 'b' * 64
 
 
-def test_test_is_a_moving_channel():
-    plan = publication.publication_plan(REVISION, IMAGE, 'test')
-    assert plan['targets'] == ['ghcr.io/hyperme-sh/auth-service/runtime:test']
+def test_latest_is_a_moving_channel():
+    plan = publication.publication_plan(REVISION, IMAGE, 'latest')
+    assert plan['targets'] == [
+        f'ghcr.io/hyperme-sh/auth-service/runtime:sha-{REVISION}',
+        'ghcr.io/hyperme-sh/auth-service/runtime:latest',
+    ]
 
 
-@pytest.mark.parametrize('channel,version', [('test', '0.1.0'), ('latest', None), ('release', None),
-    ('release', '0.24.0'), ('release', '../escape'), ('release', '$(command)'), ('release', 'main')])
+def test_main_publication_rejects_explicit_version_tags():
+    with pytest.raises(ValueError):
+        publication.publication_plan(REVISION, IMAGE, 'latest', version='v0.3.1')
+
+
+def test_qualified_tag_script_accepts_historical_and_current_publication_steps():
+    script = (Path(__file__).resolve().parents[1] / 'scripts/qualified-tag.sh').read_text()
+    assert 'Publish qualified current main to latest' in script
+    assert 'Publish qualified current main to moving TEST' in script
+
+
+@pytest.mark.parametrize('channel,version', [
+    ('test', '0.1.0'), ('test', None), ('prod', None),
+    ('release', None), ('release', '0.24.0'), ('release', '../escape'),
+    ('release', '$(command)'), ('release', 'main'), ('latest', '0.1.0')])
 def test_unsafe_or_unauthorized_tag_forms_fail(channel, version):
-    with pytest.raises(ValueError): publication.publication_plan(REVISION, IMAGE, channel, version)
+    with pytest.raises(ValueError):
+        publication.publication_plan(REVISION, IMAGE, channel, version)
 
 
 @pytest.mark.parametrize('change', [None, 'id', 'revision', 'push', 'remote'])
@@ -32,25 +49,34 @@ def test_publish_checks_identity_and_cleans_local_tag(change):
             return SimpleNamespace(stdout=json.dumps([{'Id': IMAGE if change != 'id' and not (change == 'remote' and args[-1] != IMAGE) else 'wrong',
                 'Config': {'Labels': {'org.opencontainers.image.revision': REVISION if change != 'revision' else 'wrong'}}}]))
         if args[1] == 'push' and change == 'push': raise RuntimeError('push refused')
-    plan = publication.publication_plan(REVISION, IMAGE, 'test')
+    plan = publication.publication_plan(REVISION, IMAGE, 'latest')
     if change:
         with pytest.raises((ValueError, RuntimeError)): publication.publish(plan, run)
     else: publication.publish(plan, run)
     if change in ('id', 'revision'):
         assert len(calls) == 1
+    elif change is None:
+        assert calls[1] == ['docker', 'tag', IMAGE, plan['targets'][0]]
+        assert calls[-1] == ['docker', 'image', 'rm', plan['targets'][-1]]
     else:
         assert calls[1] == ['docker', 'tag', IMAGE, plan['targets'][0]]
         assert calls[-1] == ['docker', 'image', 'rm', plan['targets'][0]]
 
 
-def test_active_publication_is_main_only_and_test_only():
+def test_active_publication_is_main_only_and_latest_only():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / '.github/workflows/package.yml').read_text()
     triggers = workflow.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
     assert triggers == '  push:\n    branches: [main]'
     assert "github.ref == 'refs/heads/main'" in workflow
-    assert '--channel test --publish' in workflow
+    assert '--channel latest' in workflow and '--publish' in workflow
+    assert ':test' not in workflow
+    assert ':prod' not in workflow
+    assert '--channel test' not in workflow
     assert '--channel release' not in workflow
+    assert '--version' not in workflow
+    assert 'git/refs' not in workflow
+    assert 'gh api' not in workflow
     assert "|| 'ubuntu-24.04'" in workflow
     assert 'cancel-in-progress: false' in workflow
     assert workflow.index('python scripts/check-container.py') < workflow.index('docker login')
@@ -70,6 +96,7 @@ def test_stale_main_lookup_uses_scoped_authentication():
 def test_qualification_retains_the_exact_run_tag():
     revision = "a" * 40
     tag = f"sha-{revision}-12-2"
-    plan = publication.publication_plan(revision, "sha256:" + "b" * 64, "test", qualified_tag=tag)
+    plan = publication.publication_plan(revision, "sha256:" + "b" * 64, "latest", qualified_tag=tag)
     assert plan["targets"] == [f"ghcr.io/hyperme-sh/auth-service/runtime:{tag}",
-                               "ghcr.io/hyperme-sh/auth-service/runtime:test"]
+                               f"ghcr.io/hyperme-sh/auth-service/runtime:sha-{revision}",
+                               "ghcr.io/hyperme-sh/auth-service/runtime:latest"]
