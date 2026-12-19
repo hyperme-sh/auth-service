@@ -11,7 +11,7 @@ jobs:
   package:
     if: github.repository == 'hyperme-sh/auth-service' && github.ref == 'refs/heads/main'
     permissions:
-      contents: write
+      contents: read
       packages: write
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 35
@@ -67,7 +67,6 @@ jobs:
       - name: Publish qualified current main to latest
         env:
           GHCR_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -86,16 +85,6 @@ jobs:
             echo 'Newer main exists; skip stale latest publication'
             exit 0
           fi
-          version_tag=$(python3 scripts/publish_container.py --package-version-tag)
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version_tag" >/dev/null 2>"$RELEASE_ARTIFACT_DIR/tag-lookup.err"; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$version_tag" --jq .object.sha)" = "$GITHUB_SHA"
-          elif [[ "$(cat "$RELEASE_ARTIFACT_DIR/tag-lookup.err")" == *"Not Found"* ]]; then
-            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$version_tag" -f "sha=$GITHUB_SHA" >/dev/null
-          else
-            cat "$RELEASE_ARTIFACT_DIR/tag-lookup.err" >&2
-            exit 1
-          fi
           export DOCKER_CONFIG="$RELEASE_ARTIFACT_DIR/docker-auth"
           mkdir -m 700 "$DOCKER_CONFIG"
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
@@ -104,7 +93,7 @@ jobs:
           image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
           python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" \
             --qualified-tag "sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --channel latest --version "$version_tag" --publish
+            --channel latest --publish
       - name: Remove qualified local image
         if: always()
         run: |
