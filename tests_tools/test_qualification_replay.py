@@ -62,6 +62,12 @@ case "$2" in *stable_images*) echo "$ORIGINAL";; *) exec "{sys.executable}" "$@"
                    cwd=root, env=publish_env, check=True)
 
 
+def test_azure_registry_is_required():
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/publish-azure-runtime.yml").read_text()
+    assert 'ACR_NAME: ${{ vars.ACR_NAME }}' in workflow
+    assert ': "${ACR_NAME:?}"' in workflow
+
+
 def test_publication_jobs_only_use_verified_qualification_outputs():
     workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
     for filename in ("publish-azure-runtime.yml", "publish-stable-runtime.yml"):
