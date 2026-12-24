@@ -9,10 +9,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
+    outputs:
+      artifact: ${{ steps.runtime_export.outputs.artifact }}
     if: github.repository == 'hyperme-sh/auth-service' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
-      packages: write
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 35
     steps:
@@ -64,36 +65,25 @@ jobs:
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
           identity=$(python3 scripts/inspect_release_wheel.py --image "$QUALIFIED_IMAGE" < "${wheels[0]}")
           jq -er '"qualified-auth-wheel " + .version + " " + .wheel_sha256' <<< "$identity"
-      - name: Publish qualified current main to latest
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-        shell: bash
+      - name: Export the tested runtime
+        id: runtime_export
         run: |
           set -euo pipefail
-          current=$(python3 - <<'PYTHON'
-          import json, os, urllib.request
-          class NoRedirects(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  raise ValueError('Authenticated main-ref redirects are refused')
-          request = urllib.request.Request('https://api.github.com/repos/hyperme-sh/auth-service/git/ref/heads/main',
-              headers={'Authorization': 'Bearer ' + os.environ['GHCR_TOKEN'], 'Accept': 'application/vnd.github+json'})
-          with urllib.request.build_opener(NoRedirects()).open(request, timeout=30) as response:
-              print(json.load(response)['object']['sha'])
-          PYTHON
-          )
-          if [[ "$current" != "$GITHUB_SHA" ]]; then
-            echo 'Newer main exists; skip stale latest publication'
-            exit 0
-          fi
-          export DOCKER_CONFIG="$RELEASE_ARTIFACT_DIR/docker-auth"
-          mkdir -m 700 "$DOCKER_CONFIG"
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          unset GHCR_TOKEN
-          image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
-          python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" \
-            --qualified-tag "sha-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --channel latest --publish
+          dir=$(mktemp -d "$RUNNER_TEMP/runtime.XXXXXX")
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "artifact=runtime-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          docker image save -o "$dir/runtime.tar" "$QUALIFIED_IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.runtime_export.outputs.artifact }}
+          path: ${{ steps.runtime_export.outputs.dir }}/runtime.tar
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove the local archive
+        if: always() && steps.runtime_export.outputs.dir != ''
+        env:
+          ARCHIVE_DIR: ${{ steps.runtime_export.outputs.dir }}
+        run: rm -f -- "$ARCHIVE_DIR/runtime.tar"
       - name: Remove qualified local image
         if: always()
         run: |
@@ -104,3 +94,13 @@ jobs:
       - name: Remove job-local qualification output
         if: always()
         run: rm -rf -- "$QUALIFICATION_VENV" "$QUALIFICATION_VENV-python" "$RELEASE_ARTIFACT_DIR" "$TEST_EVIDENCE_DIR"
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: package
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish-azure-runtime.yml
+    with:
+      artifact: ${{ needs.package.outputs.artifact }}

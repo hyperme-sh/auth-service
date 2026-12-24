@@ -63,34 +63,13 @@ def test_publish_checks_identity_and_cleans_local_tag(change):
         assert calls[-1] == ['docker', 'image', 'rm', plan['targets'][0]]
 
 
-def test_active_publication_is_main_only_and_latest_only():
+def test_main_only_exports_the_tested_container():
     root = Path(__file__).resolve().parents[1]
     workflow = (root / '.github/workflows/package.yml').read_text()
-    triggers = workflow.split('\non:\n', 1)[1].split('\npermissions:', 1)[0]
-    assert triggers == '  push:\n    branches: [main]'
-    assert "github.ref == 'refs/heads/main'" in workflow
-    assert '--channel latest' in workflow and '--publish' in workflow
-    assert ':test' not in workflow
-    assert ':prod' not in workflow
-    assert '--channel test' not in workflow
-    assert '--channel release' not in workflow
-    assert '--version' not in workflow
-    assert 'git/refs' not in workflow
-    assert 'gh api' not in workflow
-    assert "|| 'ubuntu-24.04'" in workflow
+    assert "branches: [main]" in workflow
+    assert workflow.index('python scripts/check-container.py') < workflow.index('docker image save')
+    assert 'docker login' not in workflow
     assert 'cancel-in-progress: false' in workflow
-    assert workflow.index('python scripts/check-container.py') < workflow.index('docker login')
-    assert 'upload-artifact' not in workflow
-
-
-def test_stale_main_lookup_uses_scoped_authentication():
-    root = Path(__file__).resolve().parents[1]
-    workflow = (root / '.github/workflows/package.yml').read_text()
-    assert 'git ls-remote' not in workflow
-    assert 'https://api.github.com/repos/hyperme-sh/auth-service/git/ref/heads/main' in workflow
-    assert "'Authorization': 'Bearer ' + os.environ['GHCR_TOKEN']" in workflow
-    assert 'build_opener(NoRedirects())' in workflow
-    assert '"$current" != "$GITHUB_SHA"' in workflow
 
 
 def test_qualification_retains_the_exact_run_tag():
