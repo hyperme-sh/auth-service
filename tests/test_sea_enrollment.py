@@ -1,7 +1,6 @@
 import base64
 from unittest.mock import AsyncMock
 
-import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from fastapi import FastAPI
