@@ -1,5 +1,6 @@
 """Native agent protocol against mock ACL and Storage transports."""
 import base64
+import hashlib
 import json
 from secrets import token_hex
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from auth_service import squad_agent as agent
 from auth_service.app import create_app
+from auth_service.plane_issuance import Issuance, PlaneUnavailable
 
 ROOT = "/auth/squad-agent/"
 AUDIENCE = "https://s3r.ch"
@@ -77,6 +79,16 @@ def squad(monkeypatch):
         state.used.add(nonce)
         return httpx.Response(state.replay_status)
 
+    state.issued = []
+    state.available = True
+
+    async def commit(batch):
+        if batch.body:
+            state.issued.append(batch.body)
+            if not state.available:
+                raise PlaneUnavailable
+
+    monkeypatch.setattr(Issuance, "commit", commit)
     client_type = httpx.AsyncClient
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client_type(transport=httpx.MockTransport(upstream), **kw))
     with TestClient(create_app()) as client:
@@ -103,6 +115,13 @@ def test_single_use_scoped_exchange(squad):
     assert claims["purpose"] == agent.SESSION and claims["sub"] == identity(squad.key)[0]
     assert claims["principal"] == squad.owner and claims["forum"] == squad.forum
     assert claims["exp"] == squad.expires and claims["scopes"] == ["forum:read"]
+    assert squad.issued == [{
+        "tenant_id": agent.settings().tenant,
+        "token_sha256": hashlib.sha256(session["token"].encode()).hexdigest(),
+        "events": [{"event_type": agent.AUTH_TOKEN_ISSUED_V1, "payload": {
+            "subject": claims["sub"], "grant_type": "squad_agent", "client_id": AUDIENCE,
+        }}],
+    }]
     assert len(squad.used) == 1 and len(squad.requests) == 3
     assert squad.post("exchange", body).status_code == 403
     assert squad.post("exchange", dict(body, challenge=session["token"],
@@ -154,3 +173,12 @@ def test_invalid_client_and_unavailable_replay(squad, monkeypatch):
     assert squad.post("exchange", body).status_code == 503
     monkeypatch.delenv("S3RCH_AGENT_SIGNING_SECRET")
     assert squad.post("challenge", squad.request).status_code == 503
+
+
+def test_withhold_agent_session_without_plane(squad):
+    squad.available = False
+    body = proof(squad)
+    response = squad.post("exchange", body)
+    assert response.status_code == 503 and "token" not in response.json()
+    assert len(squad.issued) == 1
+    assert squad.post("exchange", body).status_code == 403

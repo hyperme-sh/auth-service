@@ -16,7 +16,8 @@ tokens. These operations refuse browser origins and set no session cookie.
    POST `/exchange` with `{forum,challenge,signature}`. Auth verifies the
    ES384 envelope, atomically consumes the challenge in Storage and asks
    [ACL](https://github.com/hyperme-sh/acl-service/pull/343) for current
-   authority again. On success the response contains `tokenType` equal to
+   authority again. Auth requires Plane to acknowledge the tenant token
+   issuance through the standard Auth transaction. On success the response contains `tokenType` equal to
    `Bearer` and a `token` valid for at most five minutes or until grant expiry.
    Discard used or uncertain challenges. Invalid proofs and revoked grants
    return 403. Capacity limits return 429 and unavailable dependencies return 503.

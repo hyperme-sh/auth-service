@@ -18,6 +18,9 @@ from cryptography.hazmat.primitives.asymmetric import ec, utils
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from auth_service import outbox
+from controlplane_api.event_types import AUTH_TOKEN_ISSUED_V1
+
 router = APIRouter(prefix="/auth/squad-agent")
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 ISSUER = "https://spanopticon.internal/squad-agent"
@@ -221,7 +224,12 @@ async def _run(body, exchange, config):
         grant = await authority(client, config, forum, claims["delegationId"], claims["scopes"])
         _require(grant["agent"] == claims["sub"] and grant["principal"] == claims["principal"]
                  and claims["exp"] <= grant["expiresAt"] and _now() < claims["exp"])
-        return {"tokenType": "Bearer", "token": mint(config, grant, claims["scopes"], SESSION)}
+        token = mint(config, grant, claims["scopes"], SESSION)
+        await outbox.publish_auth_event(
+            token=token, tenant_id=UUID(config.tenant), event_type=AUTH_TOKEN_ISSUED_V1,
+            payload={"subject": grant["agent"], "grant_type": "squad_agent", "client_id": config.audience},
+        )
+        return {"tokenType": "Bearer", "token": token}
 
 
 async def _operation(request, exchange):
