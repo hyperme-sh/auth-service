@@ -1,0 +1,53 @@
+import base64
+from unittest.mock import AsyncMock
+
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, utils
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from auth_service import sea_enrollment as sea
+
+
+def encode(n):
+    return base64.urlsafe_b64encode(n.to_bytes(48, "big")).decode()
+
+
+def test_complete_checks_fresh_account_and_key(monkeypatch):
+    key = ec.generate_private_key(ec.SECP384R1())
+    point = key.public_key().public_numbers()
+    principal = encode(point.x) + "." + encode(point.y)
+    user = {"account": "a" * 64, "tenant": "test"}
+    nonce = "c" * 43
+    message = f"s3rch-sea-v1\n{user['account']}\n{nonce}\n{principal}"
+    signature = key.sign(message.encode(), ec.ECDSA(hashes.SHA384()))
+    body = dict(principal=principal, challenge=nonce,
+                signature="".join(map(encode, utils.decode_dss_signature(signature))))
+    app = FastAPI()
+    app.include_router(sea.router)
+    app.dependency_overrides[sea.identity] = lambda: user
+    call = AsyncMock(return_value={"principal": principal})
+    monkeypatch.setattr(sea, "plane", call)
+    with TestClient(app) as browser:
+        url = "/auth/sea/complete"
+        assert browser.post(url, json={**body, "priv": "never"}).status_code == 422
+        assert browser.post(url, json={**body, "challenge": "d" * 43}).status_code == 403
+        user["account"] = "b" * 64
+        assert browser.post(url, json=body).status_code == 403
+        call.assert_not_awaited()
+        user["account"] = "a" * 64
+        assert browser.post(url, json=body).json() == {"principal": principal, "currentKey": principal}
+        call.assert_awaited_once_with("complete", dict(user, challenge=nonce, principal=principal))
+
+
+def test_no_bearer_or_wrong_origin(monkeypatch):
+    monkeypatch.setenv("KEYCLOAK_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("SEA_BROWSER_ORIGIN", "https://site.example")
+    monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "test")
+    app = FastAPI()
+    app.include_router(sea.router)
+    with TestClient(app) as browser:
+        url = "/auth/sea/challenge"
+        assert browser.post(url, json={}).status_code == 403
+        assert browser.post(url, json={}, headers={"Origin": "https://site.example"}).status_code == 401
