@@ -343,6 +343,8 @@ GHCR preparation follows separately. TEST remains moving and integration/e2e
 remains nightly.
 
 ## Retired Auth routes and state
+For s3r.ch, [device transfer is direct](docs/features/sea-enrollment.md#direct-device-transfer).
+Auth offers no pairing relay or identity and keyring recovery store.
 
 Auth removed payout-wallet binding, including its nonce challenges and
 retry commands. It also removed the run-admission registry, SEA pairing relay,
