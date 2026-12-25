@@ -1,4 +1,5 @@
 """Native agent protocol against mock ACL and Storage transports."""
+import asyncio
 import base64
 import hashlib
 import json
@@ -182,3 +183,22 @@ def test_withhold_agent_session_without_plane(squad):
     assert response.status_code == 503 and "token" not in response.json()
     assert len(squad.issued) == 1
     assert squad.post("exchange", body).status_code == 403
+
+
+def test_body_stream_does_not_hold_work_capacity(squad):
+    async def exercise():
+        capacity = asyncio.Semaphore(1)
+
+        async def stream():
+            assert not capacity.locked()
+            yield json.dumps(squad.request).encode()
+            assert not capacity.locked()
+
+        request = SimpleNamespace(
+            app=SimpleNamespace(state=SimpleNamespace(agent_slots=capacity)),
+            stream=stream, query_params={}, headers={"content-type": "application/json"},
+        )
+        assert (await agent.challenge(request)).status_code == 200
+        assert not capacity.locked()
+
+    asyncio.run(exercise())

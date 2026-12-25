@@ -237,10 +237,10 @@ async def _operation(request, exchange):
              ("origin", "cookie", "authorization", "x-api-key", "x-tenant-id")))
     _require(request.headers.get("content-type", "").split(";")[0].strip().lower() == "application/json"
              and request.headers.get("content-encoding", "identity") == "identity", 415)
-    slots = request.app.state.agent_slots
-    _require(not slots.locked(), 429)
     try:
-        async with slots, asyncio.timeout(5):
+        # Edge rate-limits both native POSTs. Slow uploads must not claim
+        # any of the slots reserved for authority and replay operations.
+        async with asyncio.timeout(2):
             raw = bytearray()
             async for chunk in request.stream():
                 _require(len(raw) + len(chunk) <= 24576, 413)
@@ -251,6 +251,9 @@ async def _operation(request, exchange):
                 _deny(400)
             fields = {"forum", "challenge", "signature"} if exchange else {"forum", "delegationId", "scopes"}
             _require(type(body) is dict and set(body) == fields, 400)
+        slots = request.app.state.agent_slots
+        _require(not slots.locked(), 429)
+        async with slots, asyncio.timeout(5):
             result = await _run(body, exchange, settings())
             return JSONResponse(result, headers=PRIVATE)
     except (TimeoutError, httpx.HTTPError, ValueError, TypeError, RecursionError):
