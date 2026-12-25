@@ -79,6 +79,8 @@ def create_app(
     app.include_router(health_router, prefix="/api/v1")
     app.include_router(local_health_router)
     app.include_router(version_router)
+    from auth_service.sea_enrollment import router as sea_router
+    app.include_router(sea_router)
     app.include_router(auth_router, prefix="/auth")
     if enable_db_middleware:
         logger.info("Auth service middleware: tenant resolution and Plane issuance")

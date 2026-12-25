@@ -48,6 +48,7 @@ def test_default_app_serves_only_normal_auth_routes():
     paths = {path for path in app.openapi()["paths"] if path.startswith("/auth/")}
     assert paths == {
         "/auth/login", "/auth/callback", "/auth/refresh", "/auth/me", "/auth/tenant",
+        "/auth/sea/challenge", "/auth/sea/complete",
         "/auth/switch-tenant", "/auth/scoped-session", "/auth/network-session",
         "/auth/enrollment/marketplace", "/auth/enrollment/grant",
         "/auth/host-setup/me", "/auth/host-setup/enrollment/grant", "/auth/host-setup/session",
