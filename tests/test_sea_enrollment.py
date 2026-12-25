@@ -50,3 +50,27 @@ def test_no_bearer_or_wrong_origin(monkeypatch):
         url = "/auth/sea/challenge"
         assert browser.post(url, json={}).status_code == 403
         assert browser.post(url, json={}, headers={"Origin": "https://site.example"}).status_code == 401
+
+
+def test_enforce_issuer_mfa_and_active_token(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("KEYCLOAK_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("SEA_BROWSER_ORIGIN", "https://site.example")
+    monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "d0947494-3974-46c4-926a-e5d3d7483d5d")
+    monkeypatch.setattr(sea, "settings", SimpleNamespace(auth_token_validation_mode="introspection"))
+    monkeypatch.setattr(sea, "jwks", Mock())
+    monkeypatch.setattr(sea.jwt, "decode", Mock(return_value={"sub": "user", "azp": sea.CLIENT, "typ": "Bearer"}))
+    monkeypatch.setattr(sea, "mfa_satisfied", lambda _: False)
+    introspect = AsyncMock(return_value={"active": False})
+    monkeypatch.setattr(sea, "introspect_access_token", introspect)
+    app = FastAPI()
+    app.include_router(sea.router)
+    headers = {"Origin": "https://site.example", "Authorization": "Bearer fixture"}
+    with TestClient(app) as browser:
+        assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 401
+        introspect.assert_not_awaited()
+        monkeypatch.setattr(sea, "mfa_satisfied", lambda _: True)
+        assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 401
+        introspect.assert_awaited_once()

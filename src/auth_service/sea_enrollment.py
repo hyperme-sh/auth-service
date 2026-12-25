@@ -1,4 +1,5 @@
 """Verify s3rch-web authentication and browser possession independently."""
+import asyncio
 import base64
 import binascii
 from functools import lru_cache
@@ -9,6 +10,7 @@ from uuid import UUID
 
 import httpx
 import jwt
+from controlplane_api.config import settings
 from controlplane_identity.account_lifecycle import require_open_account
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -17,6 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from auth_service.claims import mfa_satisfied
+from auth_service.keycloak_oidc import introspect_access_token
 from auth_service.plane_issuance import plane_client
 
 router = APIRouter(prefix="/auth/sea")
@@ -39,7 +43,7 @@ def jwks(issuer):
     return jwt.PyJWKClient(issuer + "/protocol/openid-connect/certs", timeout=5)
 
 
-def identity(request: Request):
+async def identity(request: Request):
     issuer = os.getenv("KEYCLOAK_ISSUER", "")
     tenant = os.getenv("SEA_ENROLLMENT_TENANT_ID", "")
     origin = os.getenv("SEA_BROWSER_ORIGIN", "")
@@ -52,13 +56,17 @@ def identity(request: Request):
         raise HTTPException(401, "Sign in required")
     token = values[0][7:]
     try:
-        key = jwks(issuer).get_signing_key_from_jwt(token)
+        key = await asyncio.to_thread(jwks(issuer).get_signing_key_from_jwt, token)
         claims = jwt.decode(token, key.key, algorithms=["RS256"], issuer=issuer, audience=AUDIENCE,
                             options={"require": ["iss", "sub", "iat", "exp", "aud", "azp"]})
         if (claims["azp"] != CLIENT or claims.get("typ") != "Bearer" or not claims["sub"]
-                or "purpose" in claims or "spanopticon_auth" in claims):
+                or "purpose" in claims or "spanopticon_auth" in claims or not mfa_satisfied(claims)):
             raise jwt.InvalidTokenError()
-        require_open_account(claims)
+        if settings.auth_token_validation_mode == "introspection":
+            status = await introspect_access_token(token)
+            if status.get("active") is not True:
+                raise jwt.InvalidTokenError()
+        await asyncio.to_thread(require_open_account, claims)
     except (jwt.PyJWTError, ValueError, TypeError):
         raise HTTPException(401, "Invalid login") from None
     scope = json.dumps(["s3rch-sea-v1", tenant, issuer, CLIENT, claims["sub"]], separators=(",", ":"))
