@@ -74,3 +74,16 @@ def test_enforce_issuer_mfa_and_active_token(monkeypatch):
         monkeypatch.setattr(sea, "mfa_satisfied", lambda _: True)
         assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 401
         introspect.assert_awaited_once()
+        introspect.return_value = {"active": True}
+        monkeypatch.setattr(sea, "require_open_account", Mock())
+        plane = AsyncMock(return_value={"challenge": "c" * 43, "principal": None})
+        monkeypatch.setattr(sea, "plane", plane)
+        first = browser.post("/auth/sea/challenge", json={}, headers=headers)
+        assert first.status_code == 200
+        monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "D0947494-3974-46C4-926A-E5D3D7483D5D")
+        second = browser.post("/auth/sea/challenge", json={}, headers=headers)
+        assert second.status_code == 200
+        assert first.json()["account"] == second.json()["account"]
+        monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "invalid")
+        assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 503
+        assert plane.await_count == 2

@@ -69,8 +69,12 @@ async def identity(request: Request):
         await asyncio.to_thread(require_open_account, claims)
     except (jwt.PyJWTError, ValueError, TypeError):
         raise HTTPException(401, "Invalid login") from None
+    try:
+        tenant = str(UUID(tenant))
+    except ValueError:
+        raise HTTPException(503, "Enrollment disabled") from None
     scope = json.dumps(["s3rch-sea-v1", tenant, issuer, CLIENT, claims["sub"]], separators=(",", ":"))
-    return {"tenant": str(UUID(tenant)), "account": hashlib.sha256(scope.encode()).hexdigest()}
+    return {"tenant": tenant, "account": hashlib.sha256(scope.encode()).hexdigest()}
 
 
 def verify(account, proof):
