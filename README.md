@@ -382,4 +382,4 @@ Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
 
-Lock PyYAML 6.0.5 for Python 3.15 Alpine wheels.
+Lock PyYAML 6.0.5 and zstandard 0.26.0 for Python 3.15 Alpine wheels.
