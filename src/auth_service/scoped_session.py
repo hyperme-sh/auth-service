@@ -40,10 +40,10 @@ class ScopeGrant(BaseModel):
 
 def owner_configuration():
     url=os.environ.get('AUTH_SCOPE_AUTHORITY_URL','').rstrip('/')
-    token=os.environ.get('AUTH_SCOPE_AUTHORITY_TOKEN','')
+    token=startup_identity.credential('AUTH_SCOPE_AUTHORITY_TOKEN')
     generation=os.environ.get('AUTH_SCOPE_GENERATION','')
     manifest=os.environ.get('AUTH_SCOPE_MANIFEST_SHA256','')
-    if startup_identity.enabled() and not generation and not manifest:
+    if startup_identity.configured() and not generation and not manifest:
         config = startup_identity.configuration()
         generation, manifest = 'startup-v1', fingerprint(config)
     if not all((url,token,generation,manifest)):raise ScopeUnavailable('Scope owner configuration required')
@@ -68,7 +68,7 @@ async def current_scope(subject, tenant_id, organization_id):
             )
             response.raise_for_status()
             body = response.json()
-        if (startup_identity.enabled() and isinstance(body, dict)
+        if (startup_identity.configured() and isinstance(body, dict)
                 and body.get('generation') == 'startup-v1'):
             generation, manifest = 'startup-v1', fingerprint(startup_identity.configuration())
         if body is None:
@@ -96,6 +96,10 @@ async def scoped_session(body: ScopedRequest,request: Request,user: CurrentAuthU
     try:grant=await current_scope(user.sub,body.tenant_id,body.organization_id)
     except ScopeUnavailable as exc:raise HTTPException(503,'Scope authority unavailable',headers=headers) from exc
     if grant is None:raise HTTPException(403,'Current organization membership required',headers=headers)
+    try:
+        startup_identity.verify_test_scope(claims, grant)
+    except (ValueError, OSError):
+        raise HTTPException(403, 'Startup scope refused', headers=headers) from None
     from auth_service import transfer_permission
     try:
         transfer = transfer_permission.select(claims, grant) if body.identity_transfer else None
