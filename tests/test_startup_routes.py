@@ -117,6 +117,9 @@ def synthetic_owner(app, startup_config, tmp_path, monkeypatch):
     config = startup_config
     binding = config['binding']
     del binding['entra']
+    config['owner']['tenant_id'] = startup_identity.TEST_OWNER_TENANT
+    for org in binding['organizations'].values():
+        org['tenant_id'] = startup_identity.TEST_OWNER_TENANT
     binding.update(version=2, keycloak_admin={'realm': 'controlplane', 'enabled': False},
                    oidc={'issuer': startup.TEST_UPSTREAM, 'broker': startup.TEST_BROKER,
                          'subject': str(uuid4()), 'broker_subject': str(uuid4())})
@@ -144,7 +147,7 @@ def test_explicit_owner_is_isolated(synthetic_owner, monkeypatch):
     assert startup_identity.requires_scoped_session(UUID(synthetic_owner['owner']['tenant_id']))
     assert not startup_identity.requires_scoped_session(uuid4())
     monkeypatch.delenv('STARTUP_TEST_OWNER_ENABLED')
-    assert not startup_identity.configured()
+    assert not startup_identity.test_owner_enabled()
     with pytest.raises(ValueError):
         startup_identity.configuration()
     monkeypatch.setenv('STARTUP_TEST_OWNER_ENABLED', '1')
@@ -224,3 +227,30 @@ async def test_signed_owner_and_independent_same_email_login(synthetic_owner, ht
     foreign = dict(selection, organization_id=str(uuid4()))
     assert (await http_client.post('/auth/scoped-session', headers=headers, json=foreign)).status_code == 403
     assert scope.call_count == 2
+
+
+@pytest.mark.parametrize('missing', [False, True])
+async def test_ordinary_enrollment_independent_of_test_owner(synthetic_owner, http_client, app, monkeypatch, missing):
+    from auth_service.enrollment import EnrollmentGrantResult
+    from auth_service.session_store import verify
+    from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
+
+    if missing:
+        monkeypatch.delenv('STARTUP_TEST_OWNER_CONFIG_FILE')
+    subject = str(uuid4())
+    app.dependency_overrides[deps.get_access_token_claims] = lambda: {
+        'sub': subject, 'email': 'new@example.invalid', 'azp': 'controlplane-frontend',
+    }
+    monkeypatch.setattr(routes, 'grant_held_roles', AsyncMock(return_value=EnrollmentGrantResult(('renter',), ())))
+    monkeypatch.setattr(routes, 'authorize_tenant_switch', AsyncMock(
+        return_value=TenantSwitchGrant(role_name='user', groups=('renter',))))
+    selection = {'tenant_id': str(MARKETPLACE_TENANT_ID)}
+    try:
+        grant = await http_client.post('/auth/enrollment/grant', json=dict(selection, held_roles=['renter']))
+        assert grant.status_code == 200
+        response = await http_client.post('/auth/switch-tenant', json=selection)
+        assert response.status_code == 200, response.text
+        claims = verify(response.json()['access_token'], purposes=('renter',))
+        assert claims['sub'] == subject and claims['tenant_id'] == selection['tenant_id']
+    finally:
+        app.dependency_overrides.pop(deps.get_access_token_claims, None)

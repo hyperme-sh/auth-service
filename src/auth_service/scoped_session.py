@@ -77,10 +77,11 @@ async def _test_owner_scope(config, subject, tenant_id, organization_id):
 
 async def current_scope(subject, tenant_id, organization_id):
     try:
-        if startup_identity.test_owner_enabled():
+        if startup_identity.test_owner_tenant(tenant_id):
             config = startup_identity.configuration()
-            if subject == config['binding']['oidc']['broker_subject']:
-                return await _test_owner_scope(config, subject, tenant_id, organization_id)
+            if subject != config['binding']['oidc']['broker_subject']:
+                return None
+            return await _test_owner_scope(config, subject, tenant_id, organization_id)
         url, token, generation, manifest = owner_configuration()
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             response = await client.post(

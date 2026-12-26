@@ -5,15 +5,17 @@ from urllib.parse import urlsplit
 from pathlib import Path
 import httpx
 from controlplane_identity import startup
-from ._startup_contract import load, fingerprint, verify_claims, validate, test_issuer, test_owner_enabled
+from ._startup_contract import (
+    TEST_OWNER_TENANT, load, fingerprint, verify_claims, validate, test_issuer, test_owner_enabled,
+)
 
 
 def enabled():
     return os.environ.get('STARTUP_IDENTITY_ENABLED') == '1' and not test_issuer()
 
 
-def configured():
-    return enabled() or test_owner_enabled()
+def test_owner_tenant(tenant_id):
+    return test_owner_enabled() and str(tenant_id) == TEST_OWNER_TENANT
 
 
 def configuration():
@@ -49,7 +51,10 @@ def verify_test_scope(claims, grant):
 def requires_scoped_session(tenant_id: uuid.UUID) -> bool:
     if os.environ.get('AUTH_SCOPE_GENERATION'):
         return True
-    if not configured():
+    # Never make marketplace enrollment depend on the synthetic mapping file.
+    if test_owner_enabled():
+        return test_owner_tenant(tenant_id)
+    if not enabled():
         return False
     try:
         owner_tenant = configuration()['owner']['tenant_id']

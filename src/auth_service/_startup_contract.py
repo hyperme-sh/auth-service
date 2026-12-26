@@ -5,6 +5,8 @@ from controlplane_api.config import settings
 from controlplane_identity import startup
 from controlplane_identity.startup import InvalidBinding, fields, identifier, sea_key, unique_object
 
+TEST_OWNER_TENANT = "5554b4d4-13c6-56d8-82b5-8502cb6fa20f"
+
 __all__ = [
     "InvalidBinding", "fields", "identifier", "sea_key", "unique_object",
     "validate", "load", "fingerprint", "verify_claims",
@@ -20,7 +22,7 @@ def test_owner_enabled():
 
 
 def _selected(mapping):
-    if test_issuer() and not test_owner_enabled():
+    if test_issuer() and (not test_owner_enabled() or mapping["owner"]["tenant_id"] != TEST_OWNER_TENANT):
         raise InvalidBinding()
     if mapping["binding"]["version"] != (2 if test_issuer() else 1):
         raise InvalidBinding()
