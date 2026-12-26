@@ -43,3 +43,10 @@ For the production controlplane issuer, set `SEA_BROWSER_ORIGIN` to
 `https://www.s3r.ch`. Both hosts share the account binding. TEST keeps
 its own single origin. Every origin still requires an active account,
 an enrollment audience and proof of signing key possession.
+
+When SEA_HISTORY_SIGNER_DER is configured, the verified challenge also supplies
+the issuer credential and time for SociACL public history proofs. A capable browser
+signs its public encryption key and an issuer link bound to the challenge. Auth
+reconstructs the credential from the verified token, verifies both signatures and
+attests them with a dedicated ES384 witness. Private Plane completion commits
+the history atomically. Legacy completion alone never grants statement access.
