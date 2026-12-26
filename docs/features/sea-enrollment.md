@@ -14,3 +14,26 @@ with its P-384 key. Auth verifies the raw signature before asking
 The response grants no membership or roles. Existing keys cannot be replaced
 through first sign-in. Recovery and rotation remain separate operations.
 See [delivery order](https://github.com/hyperme-sh/docs/blob/main/architecture/delivery-shapes.md).
+
+## Direct device transfer
+
+For the [s3r.ch static client](https://github.com/hyperme-sh/spanopticon/issues/245),
+devices exchange pairing messages directly. Auth provides no relay, including
+temporary pairing sessions. Leave `NEXT_PUBLIC_DEVICE_URL` unset for Auth.
+An Edge route for `/auth/sea-device-link/v1` does not imply that Auth serves
+it. Until a direct flow has the required authorization, show transfer as
+unavailable. Never fall back to sending keys through a server.
+
+Each device signs in through Keycloak using authorization code flow with
+S256 PKCE. Login alone cannot authorize a transfer. The devices must verify
+the intended peer and use [ACL device-transfer authorization](https://github.com/hyperme-sh/acl-service/issues/263).
+Keep key material and recovery on the devices. A transfer does not copy a
+login session, grant membership or replace an enrolled public key.
+
+Auth will not recreate the former wallet-to-OAuth Blob link map
+(`identity-links.json`), startup linked-login store, linked-OIDC broker or
+server-held key and keyring recovery stores. This includes recovery copies,
+rotation backups and identity links submitted through the retired s3r.ch
+identity routes. Configured organization startup identity remains separate.
+First enrollment accepts only the public key and its signed challenge.
+No new Plane state or database operation is required for this decision.
