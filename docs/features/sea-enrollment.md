@@ -37,3 +37,9 @@ rotation backups and identity links submitted through the retired s3r.ch
 identity routes. Configured organization startup identity remains separate.
 First enrollment accepts only the public key and its signed challenge.
 No new Plane state or database operation is required for this decision.
+
+For the production controlplane issuer, set `SEA_BROWSER_ORIGIN` to
+`https://s3r.ch`. Auth accepts a single Origin matching that site or
+`https://www.s3r.ch`. Both hosts share the account binding. TEST keeps
+its own single origin. Every origin still requires an active account,
+an enrollment audience and proof of signing key possession.

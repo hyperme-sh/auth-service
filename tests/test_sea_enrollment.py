@@ -87,3 +87,21 @@ def test_enforce_issuer_mfa_and_active_token(monkeypatch):
         monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "invalid")
         assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 503
         assert plane.await_count == 2
+
+
+def test_production_origins_are_exact_and_issuer_bound(monkeypatch):
+    monkeypatch.setenv("KEYCLOAK_ISSUER", "https://auth.hyperme.sh/realms/controlplane")
+    monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "d0947494-3974-46c4-926a-e5d3d7483d5d")
+    monkeypatch.setenv("SEA_BROWSER_ORIGIN", "https://s3r.ch")
+    app = FastAPI()
+    app.include_router(sea.router)
+    with TestClient(app) as browser:
+        path = "/auth/sea/challenge"
+        for origin in ("https://s3r.ch", "https://www.s3r.ch"):
+            assert browser.post(path, json={}, headers={"Origin": origin}).status_code == 401
+        for origin in ("https://s3r.ch/", "https://test.s3r.ch", "https://s3r.ch.example"):
+            assert browser.post(path, json={}, headers={"Origin": origin}).status_code == 403
+        headers = [("Origin", "https://s3r.ch"), ("Origin", "https://www.s3r.ch")]
+        assert browser.post(path, json={}, headers=headers).status_code == 403
+        monkeypatch.setenv("SEA_BROWSER_ORIGIN", "https://test.s3r.ch")
+        assert browser.post(path, json={}).status_code == 503

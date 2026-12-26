@@ -49,7 +49,13 @@ async def identity(request: Request):
     origin = os.getenv("SEA_BROWSER_ORIGIN", "")
     if not issuer.startswith("https://") or not tenant or not origin.startswith("https://"):
         raise HTTPException(503, "Enrollment disabled")
-    if request.headers.getlist("origin") != [origin]:
+    origins = {origin}
+    if issuer == "https://auth.hyperme.sh/realms/controlplane":
+        if origin != "https://s3r.ch":
+            raise HTTPException(503, "Enrollment disabled")
+        origins.add("https://www.s3r.ch")
+    supplied = request.headers.getlist("origin")
+    if len(supplied) != 1 or supplied[0] not in origins:
         raise HTTPException(403, "Invalid site")
     values = request.headers.getlist("authorization")
     if len(values) != 1 or not values[0].startswith("Bearer ") or len(values[0]) > 16384:
