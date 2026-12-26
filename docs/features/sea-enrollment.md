@@ -37,3 +37,10 @@ rotation backups and identity links submitted through the retired s3r.ch
 identity routes. Configured organization startup identity remains separate.
 First enrollment accepts only the public key and its signed challenge.
 No new Plane state or database operation is required for this decision.
+
+When SEA_HISTORY_SIGNER_DER is configured, the verified challenge also supplies
+the issuer credential and time for SociACL public history proofs. A capable browser
+signs its public encryption key and an issuer link bound to the challenge. Auth
+reconstructs the credential from the verified token, verifies both signatures and
+attests them with a dedicated ES384 witness. Private Plane completion commits
+the history atomically. Legacy completion alone never grants statement access.

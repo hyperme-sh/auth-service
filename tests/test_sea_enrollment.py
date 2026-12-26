@@ -87,3 +87,45 @@ def test_enforce_issuer_mfa_and_active_token(monkeypatch):
         monkeypatch.setenv("SEA_ENROLLMENT_TENANT_ID", "invalid")
         assert browser.post("/auth/sea/challenge", json={}, headers=headers).status_code == 503
         assert plane.await_count == 2
+
+
+def test_history_binds_credential_and_nonce(monkeypatch):
+    import hashlib
+    import time
+    import jwt
+    import pytest
+    from cryptography.hazmat.primitives import serialization
+    from fastapi import HTTPException
+    from auth_service.sea_history import ORDER, attest
+
+    key = ec.generate_private_key(ec.SECP384R1())
+    witness = ec.generate_private_key(ec.SECP384R1())
+    der = witness.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+    monkeypatch.setenv("SEA_HISTORY_SIGNER_DER", base64.b64encode(der).decode())
+    point = key.public_key().public_numbers()
+    principal = encode(point.x) + "." + encode(point.y)
+    enc = ec.generate_private_key(ec.SECP256R1()).public_key().public_numbers()
+    epub = ".".join(base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("=") for n in (enc.x, enc.y))
+    at = int(time.time())
+    credential = dict(iss="https://issuer.test", tenant="tenant", sub="alice")
+    challenge = "c" * 43
+    nonce = hashlib.sha256(challenge.encode()).hexdigest()
+
+    def sign(*fields):
+        data = b"".join(len(f).to_bytes(4, "little") + f.encode() for f in fields)
+        r, s = utils.decode_dss_signature(key.sign(data, ec.ECDSA(hashes.SHA384())))
+        return encode(r) + encode(min(s, ORDER - s))
+
+    body = sea.Completion(principal=principal, challenge=challenge, signature="a"*128, history=dict(
+        issuedAt=at, epub=epub, genesisSig=sign("sociacl-genesis-epub-v1", principal, epub, str(at)),
+        linkSig=sign("sociacl-link-oidc-v1", principal, *credential.values(), str(at), nonce)))
+    history = attest(body, credential)
+    for field in ("linkAttest", "genesisAttest"):
+        claims = jwt.decode(history[field], witness.public_key(), algorithms=["ES384"])
+        assert claims["principal"] == principal
+    with pytest.raises(HTTPException):
+        attest(body, credential | {"sub": "bob"})
+    body.challenge = "d" * 43
+    with pytest.raises(HTTPException):
+        attest(body, credential)
