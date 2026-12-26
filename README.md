@@ -2,6 +2,8 @@
 
 HTTP authentication service for the Hypermesh control plane. It is the relying party in front of a Keycloak realm: it starts login, exchanges authorization codes, checks access tokens, and mints short-lived tenant and host-setup sessions. The installable package is `auth-service` 0.3.1. Runtime code is `src/auth_service`. The application factory is `auth_service.app.create_app`. The process entrypoint is `python -m auth_service.main`.
 
+See [native Squad agent sign-in](docs/features/squad-agent.md) for challenge and exchange.
+
 ## Why
 
 Renters and hosts sign in as people. Programs that call lease and catalog APIs present API keys. A Keycloak access token identifies the person and does not carry a control-plane tenant id, so the rest of the plane cannot tell which marketplace membership the browser is acting as. This service checks that membership, records renter or host enrollment, and issues a 15-minute tenant-session JWT.

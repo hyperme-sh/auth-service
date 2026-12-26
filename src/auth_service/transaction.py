@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse
 logger = get_logger(__name__)
 HEALTH_PATHS = {"/api/v1/health", "/api/v1/health/"}
 EXPLICIT_TENANT_PATHS = {"/auth/scoped-session", "/auth/network-session", "/auth/enrollment/marketplace"}
+EXPLICIT_TENANT_PATHS.update({"/auth/squad-agent/challenge", "/auth/squad-agent/exchange"})
 
 
 class TenantOwnerUnavailable(Exception):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, status
@@ -81,6 +82,9 @@ def create_app(
     app.include_router(version_router)
     from auth_service.sea_enrollment import router as sea_router
     app.include_router(sea_router)
+    from auth_service.squad_agent import router as agent_router
+    app.state.agent_slots = asyncio.Semaphore(4)
+    app.include_router(agent_router)
     app.include_router(auth_router, prefix="/auth")
     if enable_db_middleware:
         logger.info("Auth service middleware: tenant resolution and Plane issuance")
