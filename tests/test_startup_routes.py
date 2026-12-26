@@ -125,9 +125,8 @@ def synthetic_owner(app, startup_config, tmp_path, monkeypatch):
                            broker={'issuer': startup.TEST_ISSUER, 'audience': 'controlplane-frontend'})
     monkeypatch.setattr(settings, 'keycloak_issuer', startup.TEST_ISSUER)
     monkeypatch.setenv('STARTUP_TEST_OWNER_ENABLED', '1')
-    monkeypatch.setenv('AUTH_SCOPE_AUTHORITY_URL', 'https://owner.example.invalid')
     for name, value in {'STARTUP_TEST_OWNER_CONFIG': json.dumps(config), 'AUTH_STARTUP_TOKEN': 'writer',
-                        'AUTH_STARTUP_READ_TOKEN': 'reader', 'AUTH_SCOPE_AUTHORITY_TOKEN': 'scope',
+                        'AUTH_STARTUP_READ_TOKEN': 'reader',
                         'USER_STARTUP_READ_TOKEN': 'status', 'AUTH_IDENTITY_OWNER_TOKEN': 'bind'}.items():
         path = tmp_path / name
         path.write_text(value + '\n')
@@ -213,11 +212,15 @@ async def test_signed_owner_and_independent_same_email_login(synthetic_owner, ht
     selection = dict(tenant_id=org['tenant_id'], organization_id=org['id'])
     grant = dict(selection, generation='startup-v1', manifest_sha256=fingerprint(config),
                  subject=subject, user_id=subject, role='admin', network_id=owner['network_id'], can_purchase=False)
-    scope = respx.post(base + 'organization-authority/check').mock(return_value=httpx.Response(200, json=grant))
+    scope = respx.post(base + 'startup/scope').mock(return_value=httpx.Response(200, json=grant))
     response = await http_client.post('/auth/scoped-session', headers=headers, json=selection)
     assert response.status_code == 200, response.text
     session = try_decode_tenant_session_jwt(response.json()['access_token'])
     assert session['organization_id'] == org['id']
     assert session['permissions'] == []
-    assert scope.calls.last.request.headers['authorization'] == 'Bearer scope'
+    assert scope.calls.last.request.headers['authorization'] == 'Bearer status'
+    assert json.loads(scope.calls.last.request.content) == dict(selection, subject=subject, **command)
     assert (await http_client.post('/auth/scoped-session', headers=login(subject, 'other'), json=selection)).status_code == 403
+    foreign = dict(selection, organization_id=str(uuid4()))
+    assert (await http_client.post('/auth/scoped-session', headers=headers, json=foreign)).status_code == 403
+    assert scope.call_count == 2

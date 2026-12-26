@@ -40,10 +40,10 @@ class ScopeGrant(BaseModel):
 
 def owner_configuration():
     url=os.environ.get('AUTH_SCOPE_AUTHORITY_URL','').rstrip('/')
-    token=startup_identity.credential('AUTH_SCOPE_AUTHORITY_TOKEN')
+    token=os.environ.get('AUTH_SCOPE_AUTHORITY_TOKEN','')
     generation=os.environ.get('AUTH_SCOPE_GENERATION','')
     manifest=os.environ.get('AUTH_SCOPE_MANIFEST_SHA256','')
-    if startup_identity.configured() and not generation and not manifest:
+    if startup_identity.enabled() and not generation and not manifest:
         config = startup_identity.configuration()
         generation, manifest = 'startup-v1', fingerprint(config)
     if not all((url,token,generation,manifest)):raise ScopeUnavailable('Scope owner configuration required')
@@ -56,8 +56,31 @@ def owner_configuration():
     return url,token,generation,manifest
 
 
+async def _test_owner_scope(config, subject, tenant_id, organization_id):
+    if (str(tenant_id) != config['owner']['tenant_id']
+            or not any(org['organization_id'] == str(organization_id)
+                       and org['tenant_id'] == str(tenant_id)
+                       for org in config['binding']['organizations'].values())):
+        return None
+    body = await startup_identity.owner('scope', config, subject=subject,
+                                        tenant_id=str(tenant_id), organization_id=str(organization_id))
+    if body is None:
+        return None
+    grant = ScopeGrant.model_validate(body)
+    if (grant.subject != subject or str(grant.user_id) != subject
+            or grant.tenant_id != tenant_id or grant.organization_id != organization_id
+            or grant.network_id != config['owner']['network_id']
+            or grant.generation != 'startup-v1' or grant.manifest_sha256 != fingerprint(config)):
+        raise ValueError('TEST scope binding differs')
+    return grant
+
+
 async def current_scope(subject, tenant_id, organization_id):
     try:
+        if startup_identity.test_owner_enabled():
+            config = startup_identity.configuration()
+            if subject == config['binding']['oidc']['broker_subject']:
+                return await _test_owner_scope(config, subject, tenant_id, organization_id)
         url, token, generation, manifest = owner_configuration()
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             response = await client.post(
@@ -68,7 +91,7 @@ async def current_scope(subject, tenant_id, organization_id):
             )
             response.raise_for_status()
             body = response.json()
-        if (startup_identity.configured() and isinstance(body, dict)
+        if (startup_identity.enabled() and isinstance(body, dict)
                 and body.get('generation') == 'startup-v1'):
             generation, manifest = 'startup-v1', fingerprint(startup_identity.configuration())
         if body is None:

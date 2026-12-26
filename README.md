@@ -321,11 +321,12 @@ member lookup remains separate. Ordinary tenants retain normal enrollment.
 
 Supply distinct TEST credentials for `AUTH_STARTUP_TOKEN`,
 `AUTH_STARTUP_READ_TOKEN` (POST `/auth/startup/status`),
-`USER_STARTUP_READ_TOKEN`, `AUTH_IDENTITY_OWNER_TOKEN` and
-`AUTH_SCOPE_AUTHORITY_TOKEN`. The TEST path accepts each via a private
+`USER_STARTUP_READ_TOKEN` and `AUTH_IDENTITY_OWNER_TOKEN`. The TEST path accepts each via a private
 `<NAME>_FILE` mount, which takes precedence over the environment value.
 Use single-link files owned by the service account with mode 0400 or 0600.
-Set `AUTH_SCOPE_AUTHORITY_URL` to the HTTPS User origin. The existing
+Auth checks the declared broker subject through User's
+`/api/v1/internal/startup/scope` with `USER_STARTUP_READ_TOKEN`.
+Other subjects use the normal organization authority. The existing
 `startup-v1` scope generation carries the v2 mapping fingerprint. Auth
 checks the selected organization and grants no platform permissions.
 

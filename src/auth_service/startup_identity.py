@@ -33,7 +33,7 @@ def credential(name):
         if len(raw) <= startup.MAX_BYTES:
             return raw.decode('ascii').rstrip('\n')
     except (OSError, ValueError):
-        pass
+        return ''  # Unreadable mounts must never fall back to an environment credential.
     return ''
 
 
@@ -42,12 +42,7 @@ def verify_test_scope(claims, grant):
         return
     config = configuration()
     verify_claims(config, claims, expected_subject=str(grant.user_id))
-    if (grant.network_id != config['owner']['network_id']
-            or str(grant.tenant_id) != config['owner']['tenant_id']
-            or grant.manifest_sha256 != fingerprint(config)
-            or not any(org['organization_id'] == str(grant.organization_id)
-                       and org['tenant_id'] == str(grant.tenant_id)
-                       for org in config['binding']['organizations'].values())):
+    if grant.manifest_sha256 != fingerprint(config):
         raise ValueError('Startup grant differs from TEST binding')
 
 
