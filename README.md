@@ -382,3 +382,7 @@ TEST publication advances the moving channel from the qualified current image.
 Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
+
+The publisher reuses an existing Git version on retry and fills missing registry
+copies by tag. First-party digest differences do not block publication. Registry
+read and write failures still fail the job.
