@@ -310,8 +310,9 @@ ACL owns separate grants. Startup mode disables the historical tenant-switch
 promotion path; organization sessions use the current scoped authority.
 
 Auth uses the shared controlplane-identity startup validator and requires an
-Entra binding for human operator login. The retired TEST member
-provider and TEST operator bootstrap are absent from the service package.
+Entra binding for human operator login. TEST ignores the production startup switch.
+The [isolated TEST startup owner](docs/features/startup-owner.md) has a
+separate v2 mapping and requires explicit activation.
 
 ### Token issuance transactions
 

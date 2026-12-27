@@ -107,3 +107,150 @@ async def test_startup_scope_preserves_existing_owner_generation(startup_config,
     assert result.generation==generation
     peer.mock(return_value=httpx.Response(200,json={**grant,'manifest_sha256':'0'*64}))
     with pytest.raises(ScopeUnavailable):await current_scope('selected',uuid.UUID(org['tenant_id']),uuid.UUID(org['organization_id']))
+
+
+@pytest.fixture
+def synthetic_owner(app, startup_config, tmp_path, monkeypatch):
+    from controlplane_api.config import settings
+    from controlplane_identity import startup
+
+    config = startup_config
+    binding = config['binding']
+    del binding['entra']
+    config['owner']['tenant_id'] = startup_identity.TEST_OWNER_TENANT
+    for org in binding['organizations'].values():
+        org['tenant_id'] = startup_identity.TEST_OWNER_TENANT
+    binding.update(version=2, keycloak_admin={'realm': 'controlplane', 'enabled': False},
+                   oidc={'issuer': startup.TEST_UPSTREAM, 'broker': startup.TEST_BROKER,
+                         'subject': str(uuid4()), 'broker_subject': str(uuid4())})
+    config['binding_sha256'] = startup.binding_fingerprint(binding)
+    config['owner'].update(network_id='hyperme.sh', profile={'email': startup.TEST_OPERATOR_EMAIL},
+                           broker={'issuer': startup.TEST_ISSUER, 'audience': 'controlplane-frontend'})
+    monkeypatch.setattr(settings, 'keycloak_issuer', startup.TEST_ISSUER)
+    monkeypatch.setenv('STARTUP_TEST_OWNER_ENABLED', '1')
+    for name, value in {'STARTUP_TEST_OWNER_CONFIG': json.dumps(config), 'AUTH_STARTUP_TOKEN': 'writer',
+                        'AUTH_STARTUP_READ_TOKEN': 'reader',
+                        'USER_STARTUP_READ_TOKEN': 'status', 'AUTH_IDENTITY_OWNER_TOKEN': 'bind'}.items():
+        path = tmp_path / name
+        path.write_text(value + '\n')
+        path.chmod(0o600)
+        monkeypatch.setenv(name + '_FILE', str(path))
+    return config
+
+
+def test_explicit_owner_is_isolated(synthetic_owner, monkeypatch):
+    from controlplane_api.config import settings
+    from auth_service._startup_contract import validate
+
+    assert not startup_identity.enabled()
+    assert startup_identity.configuration() == synthetic_owner
+    assert startup_identity.requires_scoped_session(UUID(synthetic_owner['owner']['tenant_id']))
+    assert not startup_identity.requires_scoped_session(uuid4())
+    monkeypatch.delenv('STARTUP_TEST_OWNER_ENABLED')
+    assert not startup_identity.test_owner_enabled()
+    with pytest.raises(ValueError):
+        startup_identity.configuration()
+    monkeypatch.setenv('STARTUP_TEST_OWNER_ENABLED', '1')
+    monkeypatch.setattr(settings, 'keycloak_issuer', 'https://auth.hyperme.sh/realms/controlplane')
+    with pytest.raises(ValueError):
+        validate(synthetic_owner)
+    assert startup_identity.configuration()['binding']['version'] == 1
+
+
+@respx.mock
+async def test_signed_owner_and_independent_same_email_login(synthetic_owner, http_client, monkeypatch):
+    import time
+    from types import SimpleNamespace
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from controlplane_api.config import settings
+    from api.infrastructure.security.keycloak_jwt import KeycloakJWTValidator
+    from api.infrastructure.security.tenant_session_jwt import try_decode_tenant_session_jwt
+
+    config = synthetic_owner
+    owner = config['owner']
+    subject = config['binding']['oidc']['broker_subject']
+    audience = owner['broker']['audience']
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    validator = KeycloakJWTValidator('https://unused', settings.keycloak_issuer, audience)
+    validator._jwks_client = SimpleNamespace(get_signing_key_from_jwt=lambda _: SimpleNamespace(key=key.public_key()))
+    monkeypatch.setattr('auth_service.token_validation.get_keycloak_jwt_validator', lambda: validator)
+    monkeypatch.setattr(settings, 'keycloak_allowed_audience_set', lambda: frozenset({audience}))
+    monkeypatch.setattr(settings, 'keycloak_allowed_azp_set', lambda: frozenset({audience}))
+    monkeypatch.setattr(settings, 'oidc_require_mfa', True)
+
+    def login(sub, provider='startup-nightly'):
+        now = int(time.time())
+        claims = dict(iss=settings.keycloak_issuer, aud=audience, azp=audience, sub=sub,
+                      login_provider=provider, email=owner['profile']['email'], amr=['otp'],
+                      iat=now, exp=now + 300, terms_and_conditions=now - 60, typ='Bearer')
+        return {'Authorization': 'Bearer ' + jwt.encode(claims, key, algorithm='RS256')}
+
+    command = {'mapping_sha256': fingerprint(config)}
+    person = dict(command, schema_version=1, status='reconciled', person_id=subject, broker_subject=subject,
+                  tenant_id=owner['tenant_id'], network_id=owner['network_id'],
+                  organizations=[dict(slug=s, id=o['organization_id'], tenant_id=o['tenant_id'], roles=o['roles'])
+                                 for s, o in sorted(config['binding']['organizations'].items())])
+    base = 'https://owner.example.invalid/api/v1/internal/'
+    read = respx.post(base + 'startup/status').mock(return_value=httpx.Response(200, json=person))
+    bind = respx.post(base + 'startup/bind').mock(return_value=httpx.Response(200, json=dict(person, status='bound')))
+    for token, status in [('reader', 401), ('unit-writer', 401), ('writer', 200), ('writer', 200)]:
+        response = await http_client.post('/auth/startup/reconcile', json=command,
+                                          headers={'Authorization': 'Bearer ' + token})
+        assert response.status_code == status, response.text
+    assert bind.call_count == 2
+    assert bind.calls.last.request.headers['authorization'] == 'Bearer bind'
+    assert read.calls.last.request.headers['authorization'] == 'Bearer status'
+    for invalid in (login(str(uuid4())), login(subject, 'other')):
+        assert (await http_client.get('/auth/startup/identity', headers=invalid)).status_code == 403
+    assert read.call_count == 2
+    headers = login(subject)
+    response = await http_client.get('/auth/startup/identity', headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()['permissions'] == []
+    assert response.json()['person_id'] == subject
+    assert bind.call_count == 2
+
+    org = person['organizations'][0]
+    selection = dict(tenant_id=org['tenant_id'], organization_id=org['id'])
+    grant = dict(selection, generation='startup-v1', manifest_sha256=fingerprint(config),
+                 subject=subject, user_id=subject, role='admin', network_id=owner['network_id'], can_purchase=False)
+    scope = respx.post(base + 'startup/scope').mock(return_value=httpx.Response(200, json=grant))
+    response = await http_client.post('/auth/scoped-session', headers=headers, json=selection)
+    assert response.status_code == 200, response.text
+    session = try_decode_tenant_session_jwt(response.json()['access_token'])
+    assert session['organization_id'] == org['id']
+    assert session['permissions'] == []
+    assert scope.calls.last.request.headers['authorization'] == 'Bearer status'
+    assert json.loads(scope.calls.last.request.content) == dict(selection, subject=subject, **command)
+    assert (await http_client.post('/auth/scoped-session', headers=login(subject, 'other'), json=selection)).status_code == 403
+    foreign = dict(selection, organization_id=str(uuid4()))
+    assert (await http_client.post('/auth/scoped-session', headers=headers, json=foreign)).status_code == 403
+    assert scope.call_count == 2
+
+
+@pytest.mark.parametrize('missing', [False, True])
+async def test_ordinary_enrollment_independent_of_test_owner(synthetic_owner, http_client, app, monkeypatch, missing):
+    from auth_service.enrollment import EnrollmentGrantResult
+    from auth_service.session_store import verify
+    from controlplane_tenancy.marketplace import MARKETPLACE_TENANT_ID
+
+    if missing:
+        monkeypatch.delenv('STARTUP_TEST_OWNER_CONFIG_FILE')
+    subject = str(uuid4())
+    app.dependency_overrides[deps.get_access_token_claims] = lambda: {
+        'sub': subject, 'email': 'new@example.invalid', 'azp': 'controlplane-frontend',
+    }
+    monkeypatch.setattr(routes, 'grant_held_roles', AsyncMock(return_value=EnrollmentGrantResult(('renter',), ())))
+    monkeypatch.setattr(routes, 'authorize_tenant_switch', AsyncMock(
+        return_value=TenantSwitchGrant(role_name='user', groups=('renter',))))
+    selection = {'tenant_id': str(MARKETPLACE_TENANT_ID)}
+    try:
+        grant = await http_client.post('/auth/enrollment/grant', json=dict(selection, held_roles=['renter']))
+        assert grant.status_code == 200
+        response = await http_client.post('/auth/switch-tenant', json=selection)
+        assert response.status_code == 200, response.text
+        claims = verify(response.json()['access_token'], purposes=('renter',))
+        assert claims['sub'] == subject and claims['tenant_id'] == selection['tenant_id']
+    finally:
+        app.dependency_overrides.pop(deps.get_access_token_claims, None)
