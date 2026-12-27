@@ -47,8 +47,14 @@ TEST and production use the regular Keycloak sign-up and browser login flow.
 New users start at Portal's `/signup`. After Keycloak returns their identity,
 the browser can enroll them through `/auth/enrollment/grant` and request the
 tenant session with their verified bearer. The signup path does not require
-a run grant or test bootstrap. s3r.ch continues to own its SIWE sign-in and
-session manager.
+a run grant or test bootstrap.
+
+For s3r.ch, [Keycloak](https://github.com/hyperme-sh/controlplane-keycloak/blob/main/docs/features/s3rch-web.md)
+verifies Sign-In with Ethereum (SIWE) and issues a stable wallet-specific
+OIDC subject. The browser uses the same [SEA enrollment](docs/features/sea-enrollment.md)
+flow as other sign-ins. Signing in never links a wallet to another account
+automatically. Linking requires a separate request from the user. Auth keeps
+no wallet-to-account link store.
 
 | Method | Path | Role |
 | --- | --- | --- |
