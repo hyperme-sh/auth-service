@@ -4,26 +4,56 @@ import uuid
 from urllib.parse import urlsplit
 from pathlib import Path
 import httpx
-from ._startup_contract import load, fingerprint, verify_claims, validate
+from controlplane_identity import startup
+from ._startup_contract import (
+    TEST_OWNER_TENANT, load, fingerprint, verify_claims, validate, test_issuer, test_owner_enabled,
+)
 
 
 def enabled():
-    # The private startup mapping belongs to the Entra owner. Ignore the
-    # deployed TEST fixture toggle so normal TEST sign-up can proceed.
-    from controlplane_api.config import settings
-    return (os.environ.get('STARTUP_IDENTITY_ENABLED') == '1'
-            and settings.keycloak_issuer.rstrip('/') != 'https://auth.test.hyperme.sh/realms/controlplane')
+    return os.environ.get('STARTUP_IDENTITY_ENABLED') == '1' and not test_issuer()
+
+
+def test_owner_tenant(tenant_id):
+    return test_owner_enabled() and str(tenant_id) == TEST_OWNER_TENANT
 
 
 def configuration():
+    if test_owner_enabled():
+        return load(Path(os.environ.get('STARTUP_TEST_OWNER_CONFIG_FILE', '')))
     if not enabled():
         raise ValueError('Startup identity is not enabled')
     return load(Path(os.environ.get('STARTUP_IDENTITY_CONFIG_FILE', '')))
 
 
+def credential(name):
+    path = os.environ.get(name + '_FILE')
+    if not test_owner_enabled() or path is None:
+        return os.environ.get(name, '')
+    try:
+        raw = startup.read_private(Path(path))
+        if len(raw) <= startup.MAX_BYTES:
+            return raw.decode('ascii').rstrip('\n')
+    except (OSError, ValueError):
+        return ''  # Unreadable mounts must never fall back to an environment credential.
+    return ''
+
+
+def verify_test_scope(claims, grant):
+    if not test_owner_enabled() or grant.generation != 'startup-v1':
+        return
+    config = configuration()
+    verify_claims(config, claims, expected_subject=str(grant.user_id))
+    if grant.manifest_sha256 != fingerprint(config):
+        raise ValueError('Startup grant differs from TEST binding')
+
+
 def requires_scoped_session(tenant_id: uuid.UUID) -> bool:
     if os.environ.get('AUTH_SCOPE_GENERATION'):
         return True
+    # Never make marketplace enrollment depend on the synthetic mapping file.
+    if test_owner_enabled():
+        return test_owner_tenant(tenant_id)
     if not enabled():
         return False
     try:
@@ -37,7 +67,7 @@ def requires_scoped_session(tenant_id: uuid.UUID) -> bool:
 async def owner(operation, config, **payload):
     url = os.environ.get('AUTH_IDENTITY_OWNER_URL','').rstrip('/')
     token_name = 'AUTH_IDENTITY_OWNER_TOKEN' if operation == 'bind' else 'USER_STARTUP_READ_TOKEN'
-    token = os.environ.get(token_name,'')
+    token = credential(token_name)
     if not url or not token: raise ValueError('Startup owner configuration unavailable')
     parsed = urlsplit(url)
     local = parsed.hostname in ('localhost','127.0.0.1','::1')
@@ -65,6 +95,10 @@ def checked_person(config, person):
         if organizations != expected: raise ValueError()
         if any(o['tenant_id'] != config['owner']['tenant_id'] for o in organizations): raise ValueError()
         subject = person.get('broker_subject')
+        if config['binding']['version'] == 2:
+            expected_subject = config['binding']['oidc']['broker_subject']
+            if person['person_id'] != expected_subject or subject not in (None, expected_subject):
+                raise ValueError()
         if subject is not None and (not isinstance(subject,str) or not subject.strip() or len(subject)>255): raise ValueError()
     except (ValueError,KeyError,TypeError):
         raise ValueError('User identity or organization mapping conflicts') from None
@@ -89,7 +123,10 @@ async def resolve(config, claims):
     if not person.get('broker_subject'): raise ValueError('Startup broker binding is incomplete')
     verify_claims(config,claims,expected_subject=person['broker_subject'])
     binding = config['binding']
-    provider_identity = {'entra': {key: binding['entra'][key] for key in ('tenant_id', 'object_id')}}
+    if binding['version'] == 2:
+        provider_identity = {'oidc': {'provider': binding['oidc']['broker'], 'subject': binding['oidc']['subject']}}
+    else:
+        provider_identity = {'entra': {key: binding['entra'][key] for key in ('tenant_id', 'object_id')}}
     return {**person, **provider_identity, 'status':'resolved', 'permissions':[],
             'sea_public_key':binding['sea_public_key'], 'binding_sha256':config['binding_sha256']}
 

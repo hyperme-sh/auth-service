@@ -1,6 +1,5 @@
 """Default-disabled startup commands and read-only verified login resolution."""
 import hmac
-import os
 import httpx
 from jwt import InvalidTokenError, PyJWKClientError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -21,7 +20,7 @@ class Command(BaseModel):
 
 @router.post('/reconcile')
 async def reconcile(command: Command, request: Request):
-    expected = os.environ.get('AUTH_STARTUP_TOKEN','')
+    expected = identity.credential('AUTH_STARTUP_TOKEN')
     if not expected or not hmac.compare_digest(request.headers.get('authorization','').encode(),('Bearer '+expected).encode()):
         raise HTTPException(401,'Scoped startup credential required')
     try:
@@ -56,7 +55,7 @@ async def resolve_synthetic_member(response: Response, token: str = Depends(bear
 
 @router.post('/status')
 async def status(command: Command, request: Request):
-    expected = os.environ.get('AUTH_STARTUP_READ_TOKEN','')
+    expected = identity.credential('AUTH_STARTUP_READ_TOKEN')
     if not expected or not hmac.compare_digest(request.headers.get('authorization','').encode(),('Bearer '+expected).encode()):
         raise HTTPException(401,'Scoped startup read credential required')
     try:

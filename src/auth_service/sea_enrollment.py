@@ -6,6 +6,7 @@ from functools import lru_cache
 import hashlib
 import json
 import os
+import time
 from uuid import UUID
 
 import httpx
@@ -19,6 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from auth_service.sea_history import History, attest
 from auth_service.claims import mfa_satisfied
 from auth_service.keycloak_oidc import introspect_access_token
 from auth_service.plane_issuance import plane_client
@@ -33,6 +35,7 @@ class Start(BaseModel):
 
 
 class Completion(Start):
+    history: History | None = None
     principal: str = Field(pattern=r"^[A-Za-z0-9_-]{64}[.][A-Za-z0-9_-]{64}$")
     signature: str = Field(pattern=r"^[A-Za-z0-9_-]{128}$")
     challenge: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
@@ -49,7 +52,13 @@ async def identity(request: Request):
     origin = os.getenv("SEA_BROWSER_ORIGIN", "")
     if not issuer.startswith("https://") or not tenant or not origin.startswith("https://"):
         raise HTTPException(503, "Enrollment disabled")
-    if request.headers.getlist("origin") != [origin]:
+    origins = {origin}
+    if issuer == "https://auth.hyperme.sh/realms/controlplane":
+        if origin != "https://s3r.ch":
+            raise HTTPException(503, "Enrollment disabled")
+        origins.add("https://www.s3r.ch")
+    supplied = request.headers.getlist("origin")
+    if len(supplied) != 1 or supplied[0] not in origins:
         raise HTTPException(403, "Invalid site")
     values = request.headers.getlist("authorization")
     if len(values) != 1 or not values[0].startswith("Bearer ") or len(values[0]) > 16384:
@@ -74,7 +83,10 @@ async def identity(request: Request):
     except ValueError:
         raise HTTPException(503, "Enrollment disabled") from None
     scope = json.dumps(["s3rch-sea-v1", tenant, issuer, CLIENT, claims["sub"]], separators=(",", ":"))
-    return {"tenant": tenant, "account": hashlib.sha256(scope.encode()).hexdigest()}
+    user = {"tenant": tenant, "account": hashlib.sha256(scope.encode()).hexdigest()}
+    if os.getenv("SEA_HISTORY_SIGNER_DER"):
+        user["credential"] = dict(tenant=tenant, iss=issuer, sub=claims["sub"])
+    return user
 
 
 def verify(account, proof):
@@ -109,14 +121,23 @@ async def plane(operation, data):
 
 @router.post("/challenge")
 async def challenge(body: Start, user=Depends(identity)):
+    user = user.copy()
+    credential = user.pop("credential", None)
+    context = {"history": dict(credential, issuedAt=int(time.time()))} if credential else {}
     result = await plane("challenge", user)
-    return JSONResponse({"account": user["account"], "challenge": result["challenge"],
+    return JSONResponse({**context, "account": user["account"], "challenge": result["challenge"],
                          "principal": result["principal"]}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/complete")
 async def complete(body: Completion, user=Depends(identity)):
     verify(user["account"], body)
+    user = user.copy()
+    credential = user.pop("credential", None)
+    if body.history is not None:
+        if not credential:
+            raise HTTPException(403, "History disabled")
+        user["history"] = attest(body, credential)
     result = await plane("complete", {**user, "challenge": body.challenge, "principal": body.principal})
     if result.get("principal") != body.principal:
         raise HTTPException(503, "Enrollment not confirmed")

@@ -47,8 +47,14 @@ TEST and production use the regular Keycloak sign-up and browser login flow.
 New users start at Portal's `/signup`. After Keycloak returns their identity,
 the browser can enroll them through `/auth/enrollment/grant` and request the
 tenant session with their verified bearer. The signup path does not require
-a run grant or test bootstrap. s3r.ch continues to own its SIWE sign-in and
-session manager.
+a run grant or test bootstrap.
+
+For s3r.ch, [Keycloak](https://github.com/hyperme-sh/controlplane-keycloak/blob/main/docs/features/s3rch-web.md)
+verifies Sign-In with Ethereum (SIWE) and issues a stable wallet-specific
+OIDC subject. The browser uses the same [SEA enrollment](docs/features/sea-enrollment.md)
+flow as other sign-ins. Signing in never links a wallet to another account
+automatically. Linking requires a separate request from the user. Auth keeps
+no wallet-to-account link store.
 
 | Method | Path | Role |
 | --- | --- | --- |
@@ -310,8 +316,9 @@ ACL owns separate grants. Startup mode disables the historical tenant-switch
 promotion path; organization sessions use the current scoped authority.
 
 Auth uses the shared controlplane-identity startup validator and requires an
-Entra binding for human operator login. The retired TEST member
-provider and TEST operator bootstrap are absent from the service package.
+Entra binding for human operator login. TEST ignores the production startup switch.
+The [isolated TEST startup owner](docs/features/startup-owner.md) has a
+separate v2 mapping and requires explicit activation.
 
 ### Token issuance transactions
 
@@ -383,3 +390,8 @@ Dockerfiles, Compose files, and workflow image declarations for digest selectors
 A resolved digest may be recorded as provenance.
 
 Lock PyYAML 6.0.5 and zstandard 0.26.0 for Python 3.15 Alpine wheels.
+
+The publisher reuses an existing Git version on retry and fills missing registry
+copies from the checked local archive. Both latest aliases use that archive.
+First-party digest differences do not block publication. Registry
+read and write failures still fail the job.
