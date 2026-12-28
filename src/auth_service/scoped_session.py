@@ -1,4 +1,5 @@
 """Mint only owner-authorized, generation-bound organization sessions."""
+import asyncio
 import os
 import uuid
 from urllib.parse import urlsplit
@@ -66,8 +67,21 @@ async def _test_owner_scope(config, subject, tenant_id, organization_id):
                        and org['tenant_id'] == str(tenant_id)
                        for org in config['binding']['organizations'].values())):
         return None
-    body = await startup_identity.owner('scope', config, subject=subject,
-                                        tenant_id=str(tenant_id), organization_id=str(organization_id))
+    async def read_scope():
+        return await startup_identity.owner(
+            'scope', config, subject=subject, tenant_id=str(tenant_id),
+            organization_id=str(organization_id),
+        )
+
+    # Only the owner lookup is read-only. Session issuance stays single-shot.
+    async with asyncio.timeout(10):
+        try:
+            body = await read_scope()
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 503:
+                raise
+            await asyncio.sleep(0.25)
+            body = await read_scope()
     if body is None:
         return None
     grant = ScopeGrant.model_validate(body)
