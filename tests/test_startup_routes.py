@@ -228,6 +228,23 @@ async def test_signed_owner_and_independent_same_email_login(synthetic_owner, ht
     assert (await http_client.post('/auth/scoped-session', headers=headers, json=foreign)).status_code == 403
     assert scope.call_count == 2
 
+    control = dict(tenant_id=startup_identity.CONTROL, organization_id=startup_identity.CONTROL_ORG)
+    member = startup_identity.CONTROL_PERSON
+    reply = dict(grant, **control, subject=member, user_id=member, role='member',
+                 generation=startup_identity.CONTROL_GENERATION)
+    scope.mock(return_value=httpx.Response(200, json=reply))
+    for invalid in (headers, login(member, 'other')):
+        assert (await http_client.post('/auth/scoped-session', headers=invalid, json=control)).status_code == 403
+    response = await http_client.post('/auth/scoped-session', headers=login(member), json=control)
+    assert response.status_code == 200, response.text
+    session = try_decode_tenant_session_jwt(response.json()['access_token'])
+    assert session['sub'] == member and session['organization_id'] == startup_identity.CONTROL_ORG
+    assert session['permissions'] == []
+    for change in (dict(role='admin'), dict(can_purchase=True), dict(generation='startup-v1')):
+        scope.mock(return_value=httpx.Response(200, json=dict(reply, **change)))
+        response = await http_client.post('/auth/scoped-session', headers=login(member), json=control)
+        assert response.status_code == 503
+
 
 @pytest.mark.parametrize('missing', [False, True])
 async def test_ordinary_enrollment_independent_of_test_owner(synthetic_owner, http_client, app, monkeypatch, missing):

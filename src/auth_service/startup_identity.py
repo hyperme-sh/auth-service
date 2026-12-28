@@ -10,6 +10,12 @@ from ._startup_contract import (
 )
 
 
+CONTROL = "dc0c18ce-4f02-5cf7-9a0b-240d465d1ce9"
+CONTROL_ORG = "d7413821-719a-56e3-a95c-cd7abf4ee8be"
+CONTROL_PERSON = "b24cd3a7-1c56-5504-8f67-6aa93f6f21e4"
+CONTROL_GENERATION = "gateway-control-v1"
+
+
 def enabled():
     return os.environ.get('STARTUP_IDENTITY_ENABLED') == '1' and not test_issuer()
 
@@ -40,6 +46,23 @@ def credential(name):
 
 
 def verify_test_scope(claims, grant):
+    if grant.generation == CONTROL_GENERATION:
+        if not test_owner_enabled():
+            raise ValueError('TEST broker required')
+        config = configuration()
+        broker = config['owner']['broker']
+        audience = claims.get('aud')
+        if isinstance(audience, str):
+            audience = [audience]
+        if (claims.get('sub') != CONTROL_PERSON or claims.get('iss') != broker['issuer']
+                or claims.get('login_provider') != startup.TEST_BROKER
+                or claims.get('azp') != broker['audience'] or 'purpose' in claims or 'spanopticon_auth' in claims
+                or not isinstance(audience, list) or not 1 <= len(audience) <= 32
+                or not all(isinstance(item, str) for item in audience)
+                or len(set(audience)) != len(audience) or broker['audience'] not in audience
+                or grant.manifest_sha256 != fingerprint(config)):
+            raise ValueError('Gateway control broker mismatch')
+        return
     if not test_owner_enabled() or grant.generation != 'startup-v1':
         return
     config = configuration()
@@ -53,7 +76,7 @@ def requires_scoped_session(tenant_id: uuid.UUID) -> bool:
         return True
     # Never make marketplace enrollment depend on the synthetic mapping file.
     if test_owner_enabled():
-        return test_owner_tenant(tenant_id)
+        return test_owner_tenant(tenant_id) or str(tenant_id) == CONTROL
     if not enabled():
         return False
     try:
