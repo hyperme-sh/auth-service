@@ -38,3 +38,9 @@ Reconciliation and status checks retry the User status read once after
 HTTP 503, within eight seconds total. Binding writes and login verification
 are never retried. An unavailable owner returns 503. Invalid mapping data
 still returns 409 and cannot establish a binding.
+
+For TEST renter and control sessions, Auth retries the User membership
+lookup once on HTTP 503 after 250 ms within one ten-second budget. The
+same subject, tenant, organization and mapping must pass every grant check.
+Persistent unavailability fails closed. Auth never repeats session issuance
+or event publication as part of this retry.

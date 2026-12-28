@@ -249,7 +249,14 @@ async def test_signed_owner_and_independent_same_email_login(synthetic_owner, ht
     selection = dict(tenant_id=org['tenant_id'], organization_id=org['id'])
     grant = dict(selection, generation='startup-v1', manifest_sha256=fingerprint(config),
                  subject=subject, user_id=subject, role='admin', network_id=owner['network_id'], can_purchase=False)
-    scope = respx.post(base + 'startup/scope').mock(return_value=httpx.Response(200, json=grant))
+    scope = respx.post(base + 'startup/scope')
+    for code, attempts in ((403, 1), (503, 2)):
+        before = scope.call_count
+        scope.mock(return_value=httpx.Response(code))
+        refused = await http_client.post('/auth/scoped-session', headers=headers, json=selection)
+        assert refused.status_code == 503
+        assert scope.call_count == before + attempts
+    scope.mock(side_effect=[httpx.Response(503), httpx.Response(200, json=grant)])
     response = await http_client.post('/auth/scoped-session', headers=headers, json=selection)
     assert response.status_code == 200, response.text
     session = try_decode_tenant_session_jwt(response.json()['access_token'])
@@ -257,10 +264,11 @@ async def test_signed_owner_and_independent_same_email_login(synthetic_owner, ht
     assert session['permissions'] == []
     assert scope.calls.last.request.headers['authorization'] == 'Bearer status'
     assert json.loads(scope.calls.last.request.content) == dict(selection, subject=subject, **command)
+    scope.mock(side_effect=None, return_value=httpx.Response(200, json=grant))
     assert (await http_client.post('/auth/scoped-session', headers=login(subject, 'other'), json=selection)).status_code == 403
     foreign = dict(selection, organization_id=str(uuid4()))
     assert (await http_client.post('/auth/scoped-session', headers=headers, json=foreign)).status_code == 403
-    assert scope.call_count == 2
+    assert scope.call_count == 6
 
     control = dict(tenant_id=startup_identity.CONTROL, organization_id=startup_identity.CONTROL_ORG)
     member = startup_identity.CONTROL_PERSON
