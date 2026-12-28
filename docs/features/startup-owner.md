@@ -31,3 +31,9 @@ Auth checks the declared broker subject through User's
 Other tenants use the normal organization authority. The existing
 `startup-v1` scope generation carries the v2 mapping fingerprint. Auth
 checks the selected organization and grants no platform permissions.
+
+For TEST renter and control sessions, Auth retries the User membership
+lookup once on HTTP 503 after 250 ms within one ten-second budget. The
+same subject, tenant, organization and mapping must pass every grant check.
+Persistent unavailability fails closed. Auth never repeats session issuance
+or event publication as part of this retry.
