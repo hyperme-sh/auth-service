@@ -57,7 +57,11 @@ def owner_configuration():
 
 
 async def _test_owner_scope(config, subject, tenant_id, organization_id):
-    if (str(tenant_id) != config['owner']['tenant_id']
+    control = str(tenant_id) == startup_identity.CONTROL
+    if control:
+        if subject != startup_identity.CONTROL_PERSON or str(organization_id) != startup_identity.CONTROL_ORG:
+            return None
+    elif (str(tenant_id) != config['owner']['tenant_id']
             or not any(org['organization_id'] == str(organization_id)
                        and org['tenant_id'] == str(tenant_id)
                        for org in config['binding']['organizations'].values())):
@@ -70,13 +74,17 @@ async def _test_owner_scope(config, subject, tenant_id, organization_id):
     if (grant.subject != subject or str(grant.user_id) != subject
             or grant.tenant_id != tenant_id or grant.organization_id != organization_id
             or grant.network_id != config['owner']['network_id']
-            or grant.generation != 'startup-v1' or grant.manifest_sha256 != fingerprint(config)):
+            or (control and (grant.role != 'member' or grant.can_purchase))
+            or grant.generation != (startup_identity.CONTROL_GENERATION if control else 'startup-v1')
+            or grant.manifest_sha256 != fingerprint(config)):
         raise ValueError('TEST scope binding differs')
     return grant
 
 
 async def current_scope(subject, tenant_id, organization_id):
     try:
+        if startup_identity.test_owner_enabled() and str(tenant_id) == startup_identity.CONTROL:
+            return await _test_owner_scope(startup_identity.configuration(), subject, tenant_id, organization_id)
         if startup_identity.test_owner_tenant(tenant_id):
             config = startup_identity.configuration()
             if subject != config['binding']['oidc']['broker_subject']:
@@ -121,6 +129,8 @@ async def scoped_session(body: ScopedRequest,request: Request,user: CurrentAuthU
     except ScopeUnavailable as exc:raise HTTPException(503,'Scope authority unavailable',headers=headers) from exc
     if grant is None:raise HTTPException(403,'Current organization membership required',headers=headers)
     try:
+        if grant.generation == startup_identity.CONTROL_GENERATION and body.identity_transfer:
+            raise ValueError('Control cannot transfer identity')
         startup_identity.verify_test_scope(claims, grant)
     except (ValueError, OSError):
         raise HTTPException(403, 'Startup scope refused', headers=headers) from None
