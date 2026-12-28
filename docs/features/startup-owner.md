@@ -31,3 +31,10 @@ Auth checks the declared broker subject through User's
 Other tenants use the normal organization authority. The existing
 `startup-v1` scope generation carries the v2 mapping fingerprint. Auth
 checks the selected organization and grants no platform permissions.
+
+## Startup availability
+
+Reconciliation and status checks retry the User status read once after
+HTTP 503, within eight seconds total. Binding writes and login verification
+are never retried. An unavailable owner returns 503. Invalid mapping data
+still returns 409 and cannot establish a binding.

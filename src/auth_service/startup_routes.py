@@ -18,17 +18,27 @@ class Command(BaseModel):
     mapping_sha256: str = Field(pattern='^[a-f0-9]{64}$')
 
 
+async def startup_command(command, operation):
+    try:
+        config = identity.configuration()
+        if command.mapping_sha256 != fingerprint(config): raise ValueError('Mapping differs')
+        return await operation(config)
+    except (httpx.TransportError, TimeoutError):
+        raise HTTPException(503, 'Startup owner unavailable') from None
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code >= 500:
+            raise HTTPException(503, 'Startup owner unavailable') from None
+        raise HTTPException(409, 'Startup binding unavailable or conflicting') from None
+    except (ValueError,OSError,httpx.HTTPError):
+        raise HTTPException(409,'Startup binding unavailable or conflicting') from None
+
+
 @router.post('/reconcile')
 async def reconcile(command: Command, request: Request):
     expected = identity.credential('AUTH_STARTUP_TOKEN')
     if not expected or not hmac.compare_digest(request.headers.get('authorization','').encode(),('Bearer '+expected).encode()):
         raise HTTPException(401,'Scoped startup credential required')
-    try:
-        config = identity.configuration()
-        if command.mapping_sha256 != fingerprint(config): raise ValueError('Mapping differs')
-        return await identity.reconcile(config)
-    except (ValueError,OSError,httpx.HTTPError):
-        raise HTTPException(409,'Startup binding unavailable or conflicting') from None
+    return await startup_command(command, identity.reconcile)
 
 
 @router.get('/identity')
@@ -58,9 +68,4 @@ async def status(command: Command, request: Request):
     expected = identity.credential('AUTH_STARTUP_READ_TOKEN')
     if not expected or not hmac.compare_digest(request.headers.get('authorization','').encode(),('Bearer '+expected).encode()):
         raise HTTPException(401,'Scoped startup read credential required')
-    try:
-        config = identity.configuration()
-        if command.mapping_sha256 != fingerprint(config): raise ValueError('Mapping differs')
-        return await identity.status(config)
-    except (ValueError,OSError,httpx.HTTPError):
-        raise HTTPException(409,'Startup binding unavailable or conflicting') from None
+    return await startup_command(command, identity.status)
