@@ -29,12 +29,46 @@ async def test_startup_route_refuses_browser_and_wrong_configuration(app,http_cl
     action.assert_not_called()
 
 
+def owner_person(startup_config):
+    c=startup_config
+    return {'schema_version':1,'mapping_sha256':fingerprint(c),'status':'reconciled','person_id':'00000000-0000-4000-8000-000000000110',
+        'broker_subject':'expected','tenant_id':c['owner']['tenant_id'],'network_id':c['owner']['network_id'],
+        'organizations':[{'slug':s,'id':o['organization_id'],'tenant_id':o['tenant_id'],'roles':o['roles']} for s,o in sorted(c['binding']['organizations'].items())]}
+
+
+@pytest.mark.parametrize("statuses,expected", [
+    ([503, 200], 200), ([503, 503], 503), ([409], 409), ([403], 409),
+])
+@respx.mock
+async def test_status_read_recovery(http_client, startup_config, monkeypatch, statuses, expected):
+    monkeypatch.setattr(startup_identity, "test_owner_enabled", lambda: True)
+    monkeypatch.setattr(startup_identity, "configuration", lambda: startup_config)
+    monkeypatch.setenv("AUTH_STARTUP_READ_TOKEN", "unit-reader")
+    peer = respx.post("https://owner.example.invalid/api/v1/internal/startup/status").mock(
+        side_effect=[httpx.Response(code, json=owner_person(startup_config)) for code in statuses])
+    response = await http_client.post("/auth/startup/status",
+        headers={"Authorization": "Bearer unit-reader"},
+        json={"mapping_sha256": fingerprint(startup_config)})
+    assert response.status_code == expected
+    assert peer.call_count == len(statuses)
+
+
+@respx.mock
+async def test_bind_outage_never_replays_write(http_client, startup_config):
+    base = "https://owner.example.invalid/api/v1/internal/startup/"
+    respx.post(base + "status").respond(json=owner_person(startup_config))
+    write = respx.post(base + "bind").respond(503)
+    response = await http_client.post("/auth/startup/reconcile",
+        headers={"Authorization": "Bearer unit-writer"},
+        json={"mapping_sha256": fingerprint(startup_config)})
+    assert response.status_code == 503
+    assert write.call_count == 1
+
+
 @respx.mock
 async def test_startup_login_cannot_bind_and_wrong_subject_is_refused(app,http_client,startup_config):
     c=startup_config
-    person={'schema_version':1,'mapping_sha256':fingerprint(c),'status':'reconciled','person_id':'00000000-0000-4000-8000-000000000110',
-        'broker_subject':'expected','tenant_id':c['owner']['tenant_id'],'network_id':c['owner']['network_id'],
-        'organizations':[{'slug':s,'id':o['organization_id'],'tenant_id':o['tenant_id'],'roles':o['roles']} for s,o in sorted(c['binding']['organizations'].items())]}
+    person=owner_person(c)
     peer=respx.post('https://owner.example.invalid/api/v1/internal/startup/status').mock(return_value=httpx.Response(200,json=person))
     claims={'iss':c['owner']['broker']['issuer'],'aud':c['owner']['broker']['audience'],'sub':'expected','login_provider':'startup-microsoft','entra_tenant_id':c['binding']['entra']['tenant_id'],'entra_object_id':c['binding']['entra']['object_id']}
     async def verified():return dict(claims)

@@ -1,4 +1,5 @@
 """Startup binding uses User commands; verified login never creates a person."""
+import asyncio
 import os
 import uuid
 from urllib.parse import urlsplit
@@ -128,8 +129,22 @@ def checked_person(config, person):
     return person
 
 
+async def read_owner_status(config):
+    """Keep the read and any retry inside ACL's ten-second request budget."""
+    if not test_owner_enabled():
+        return await owner('status', config)
+    async with asyncio.timeout(8):
+        try:
+            return await owner('status', config)
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code != 503:
+                raise
+        await asyncio.sleep(0.5)
+        return await owner('status', config)
+
+
 async def reconcile(config):
-    person = checked_person(config, await owner('status',config))
+    person = checked_person(config, await read_owner_status(config))
     subject = person.get('broker_subject') or person['person_id']
     bound = await owner('bind',config,subject=subject)
     if (bound.get('mapping_sha256') != fingerprint(config) or bound.get('person_id') != person['person_id'] or
@@ -155,6 +170,6 @@ async def resolve(config, claims):
 
 
 async def status(config):
-    person = checked_person(config, await owner('status',config))
+    person = checked_person(config, await read_owner_status(config))
     if not person.get('broker_subject'): raise ValueError('Startup broker binding is incomplete')
     return {**person, 'status':'bound', 'permissions':[]}

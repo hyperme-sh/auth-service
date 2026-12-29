@@ -32,6 +32,13 @@ Other tenants use the normal organization authority. The existing
 `startup-v1` scope generation carries the v2 mapping fingerprint. Auth
 checks the selected organization and grants no platform permissions.
 
+## Startup availability
+
+Reconciliation and status checks retry the User status read once after
+HTTP 503, within eight seconds total. Binding writes and login verification
+are never retried. An unavailable owner returns 503. Invalid mapping data
+still returns 409 and cannot establish a binding.
+
 For TEST renter and control sessions, Auth retries the User membership
 lookup once on HTTP 503 after 250 ms within one ten-second budget. The
 same subject, tenant, organization and mapping must pass every grant check.
