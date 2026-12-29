@@ -157,7 +157,7 @@ async def authority(client, config, forum, delegation_id, scopes):
     _require(type(grant) is dict and set(grant) == expected.keys() | {
         "agent", "principal", "scopes", "expiresAt", "evaluatedAt"}, 503)
     _require(all(type(grant[k]) is type(v) and grant[k] == v for k, v in expected.items()))
-    _require(type(grant["evaluatedAt"]) is int and now - 1 <= grant["evaluatedAt"] <= now
+    _require(type(grant["evaluatedAt"]) is int and now - 10 < grant["evaluatedAt"] <= now
              and type(grant["expiresAt"]) is int and now < grant["expiresAt"] <= now + 86400
              and type(grant["scopes"]) is list and all(s in grant["scopes"] for s in scopes)
              and grant["agent"] != grant["principal"]

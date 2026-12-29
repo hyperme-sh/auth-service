@@ -41,3 +41,11 @@ object permissions for that agent at use time. The `principal` is the delegating
 owner. Never treat it as the caller or use an agent token as a tenant session.
 Storage owns replay consumption. ACL uses the [Plane journal](https://github.com/hyperme-sh/plane/pull/63).
 Auth stores no agent sessions, private identity keys or recovery material.
+
+## ACL decision freshness
+
+Challenge and exchange each fetch current authority. Auth accepts an ACL
+decision only when its integer Unix timestamp satisfies
+`evaluatedAt <= now < evaluatedAt + 10` and the delegation still has
+`now < expiresAt`. A recent decision cannot extend an expired delegation.
+See [Squad decision deadlines](https://github.com/hyperme-sh/acl-service/issues/362).
