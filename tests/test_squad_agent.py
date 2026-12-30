@@ -202,3 +202,13 @@ def test_body_stream_does_not_hold_work_capacity(squad):
         assert not capacity.locked()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("age,remaining,status", [
+    (-1, 60, 403), (0, 60, 200), (9, 60, 200), (10, 60, 403), (9, 0, 403),
+])
+def test_squad_decision_age_and_expiry(squad, monkeypatch, age, remaining, status):
+    now = agent._now()
+    monkeypatch.setattr(agent, "_now", lambda: now)
+    squad.override = {"evaluatedAt": now - age, "expiresAt": now + remaining}
+    assert squad.post("challenge", squad.request).status_code == status
