@@ -49,3 +49,5 @@ decision only when its integer Unix timestamp satisfies
 `evaluatedAt <= now < evaluatedAt + 10` and the delegation still has
 `now < expiresAt`. A recent decision cannot extend an expired delegation.
 See [Squad decision deadlines](https://github.com/hyperme-sh/acl-service/issues/362).
+
+See [Squad decision deadlines](https://github.com/hyperme-sh/docs/blob/main/design/squad-agent-workers.md#squad-decision-deadlines) for the shared timing and commit rules.
