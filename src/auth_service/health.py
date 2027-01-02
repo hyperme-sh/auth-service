@@ -18,16 +18,20 @@ async def live() -> Response:
     return Response(status_code=200)
 
 
+async def _plane_ready(url: httpx.URL, credential: str) -> bool:
+    async with plane_client() as client:
+        async with client.stream(
+            "GET", str(url) + "/ready", headers={"Authorization": "Bearer " + credential},
+        ) as response:
+            return response.status_code == 204
+
+
 @router.get(READINESS_PATH)
 async def ready(request: Request) -> Response:
     try:
         url, credential = endpoint()
-        async with asyncio.timeout(2), plane_client() as client:
-            async with client.stream(
-                "GET", str(url) + "/ready", headers={"Authorization": "Bearer " + credential},
-            ) as response:
-                if response.status_code != 204:
-                    return Response(status_code=503)
+        async with asyncio.timeout(2):
+            available = await _plane_ready(url, credential)
     except (PlaneUnavailable, httpx.HTTPError, TimeoutError, OSError, ValueError):
         return Response(status_code=503)
-    return Response(status_code=200)
+    return Response(status_code=200 if available else 503)
