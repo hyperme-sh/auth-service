@@ -338,7 +338,6 @@ delivers committed events from the PostgreSQL outbox.
 The Auth image installs its runtime dependencies from `uv.lock` with
 `uv sync --frozen --no-dev --no-editable`. Package CI checks that the Dockerfile
 has no optional broker client install and that the lock omits the retired client.
-The scheduled `auth-consumers` lane owns the combined SQL checks for all producers.
 
 Standalone wheel consumers use the qualified graph bundled in the source archive:
 `bash scripts/install-qualified.sh /path/to/venv/bin/python /path/to/application.whl`.
@@ -346,6 +345,25 @@ This verifies the private dependency manifest and wheel digests, then resolves t
 application wheel with explicit audited artifact overrides. CI uses this installer
 for external-wheel contracts; bare wheel installation without the qualified graph
 is not the supported contract for independently advancing shared libraries.
+
+## Purpose-bound session checks
+
+The Auth consumer contract starts at [tests/test_session_store.py](tests/test_session_store.py).
+Package CI runs it through `bash scripts/check-package.sh` against source,
+the installed wheel and the rebuilt source distribution. The suite checks
+the 15-minute lifetime, rejection across purposes, missing or substituted
+purposes and inconsistent scope claims. The route tests cover the owner checks.
+
+| Purpose | Route tests |
+| --- | --- |
+| Renter | [Tenant switch](tests/test_switch_tenant.py) |
+| Organization | [Scoped session](tests/test_scoped_session.py) |
+| Network | [Network session](tests/test_network_session.py) |
+| Host setup | [Setup audience and membership](tests/test_host_setup_auth.py) |
+
+Keycloak handles wallet sign-in. Auth session tests need no SIWE challenge
+database or migration. The separate [Spanopticon startup nightly](https://github.com/hyperme-sh/spanopticon/blob/main/docs/startup-consumer-nightly.md)
+checks deployed login, identity separation and grant boundaries in TEST.
 
 ## Publication preparation
 
@@ -378,10 +396,9 @@ redirects or environment proxies.
 
 The caller owns login, refresh, issuer logout, private token custody and cleanup.
 The contract does not provision identities, create sessions or activate billing.
-Infra owns the scheduled fixture under `config/fixtures/auth-canary` and its
-adapter under `scripts/nightly/auth_canary.py`. Its first-parent comparison is a
-source compatibility check. Auth serves canary requests through its normal
-Plane client using the same credential and live membership checks.
+[Infra retired the fixture and adapter](https://github.com/FyberLabs/infra/commit/763aad471ee3171c97dc34f062f4e17b253d5f69).
+[Canary unit tests](tests/test_canary.py) cover this inactive contract separately
+from the purpose-bound session checks.
 
 ## Container image selection
 
