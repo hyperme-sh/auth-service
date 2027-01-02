@@ -331,9 +331,13 @@ is external and cannot be rolled back by Auth; a failed local commit withholds i
 token response. This does not claim an atomic transaction with the issuer or User.
 
 The seven event producers use deterministic IDs derived from the issued token,
-tenant and event type. Repeating an operation cannot create a second event; a
-changed payload for the same event ID is refused. Auth no longer installs a shared
-publisher or selects Service Bus. Delivery remains the owner's HTTP outbox relay.
+tenant and event type. Repeating an operation cannot create a second event.
+A changed payload for the same event ID is refused. The owner’s HTTP relay
+delivers committed events from the PostgreSQL outbox.
+
+The Auth image installs its runtime dependencies from `uv.lock` with
+`uv sync --frozen --no-dev --no-editable`. Package CI checks that the Dockerfile
+has no optional broker client install and that the lock omits the retired client.
 The scheduled `auth-consumers` lane owns the combined SQL checks for all producers.
 
 Standalone wheel consumers use the qualified graph bundled in the source archive:
