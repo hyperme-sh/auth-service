@@ -43,6 +43,30 @@ def test_genuine_signature_cannot_substitute_a_required_purpose(app, tenant_uuid
     assert session_store.verify(changed, purposes=session_store.BROWSER_PURPOSES) is None
 
 
+@pytest.mark.parametrize(
+    "purpose, scope",
+    [
+        ("renter", {"scope_kind": "organization"}),
+        ("renter", {"scope_version": 1}),
+        ("organization", {}),
+        ("organization", {"scope_version": 1, "scope_kind": "network"}),
+        ("organization", {"scope_version": 2, "scope_kind": "organization"}),
+        ("network", {"scope_kind": "network"}),
+        ("network", {"scope_version": 1, "scope_kind": "organization"}),
+        ("network", {"scope_version": 1}),
+    ],
+)
+def test_signed_session_rejects_inconsistent_scope(app, tenant_uuid, purpose, scope):
+    token, _ = session_store.issue(
+        purpose,
+        claims={"sub": "person", "azp": "controlplane-frontend"},
+        tenant_id=tenant_uuid,
+        scope_claims=scope,
+    )
+    assert session_store.verify(token, purposes=(purpose,)) is None
+    assert session_store.verify(token, purposes=session_store.BROWSER_PURPOSES) is None
+
+
 def test_default_app_serves_only_normal_auth_routes():
     app = create_app()
     paths = {path for path in app.openapi()["paths"] if path.startswith("/auth/")}
