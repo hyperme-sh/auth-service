@@ -82,7 +82,7 @@ Git dependencies are exact version tags. `uv sync --frozen` needs read access to
 - `hyperme-sh/controlplane-api` `v0.23.0`
 - `hyperme-sh/controlplane-core` `v0.1.2`
 - `hyperme-sh/controlplane-db` `v0.1.0` (transitive through Core)
-- `hyperme-sh/controlplane-events` `v0.1.2`
+- `hyperme-sh/controlplane-events` `v0.2.0`
 - `hyperme-sh/controlplane-identity` `v0.15.0`
 - `hyperme-sh/controlplane-tenancy` `v0.14.0`
 - `hyperme-sh/user-service` `v0.1.2` (contract package, transitive)
